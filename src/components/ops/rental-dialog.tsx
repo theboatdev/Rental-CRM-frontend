@@ -23,6 +23,7 @@ import type { Inspection, RentalDetail } from "@/lib/contract";
 import { rentalDays } from "@/lib/dates";
 import { useAvailability, useRental, useRenters, useTenantMutation } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
+import { autoSupplierCost, supplierCostHint } from "@/components/ops/supplier-cost";
 
 type Panel = "checkin" | "return" | "payment" | "details" | "assign" | null;
 
@@ -93,7 +94,10 @@ function RentalDetails({ rental, onClose }: { rental: RentalDetail; onClose: () 
         {canSeeBookingPricing && rental.totalAmount != null && <Item label="Rental total">{format.money(rental.totalAmount)}</Item>}
         {canSeeBookingPricing && rental.supplierRentalCost != null && rental.totalAmount != null && (
           <>
-            <Item label="Supplier rental cost">{format.money(rental.supplierRentalCost)}</Item>
+            <Item label="Supplier rental cost">
+              {format.money(rental.supplierRentalCost)}
+              {rental.supplierRentalCostManual === false ? " (from vehicle terms)" : ""}
+            </Item>
             <Item label="Gross profit before other expenses">{format.money(rental.totalAmount - rental.supplierRentalCost)}</Item>
           </>
         )}
@@ -249,8 +253,12 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
     dailyRate: rental.dailyRate != null ? String(rental.dailyRate) : "",
     billableDays: rental.billableDays != null ? String(rental.billableDays) : "",
     depositAmount: rental.depositAmount != null ? String(rental.depositAmount) : "",
+    supplierRentalCost: rental.supplierRentalCost != null ? String(rental.supplierRentalCost) : "",
     notes: rental.notes ?? "",
   });
+  const [supplierCostTouched, setSupplierCostTouched] = useState(false);
+  // Third-party bookings carry a supplier cost (set when the feature is on and the plate is third-party).
+  const showSupplierCost = canSeeBookingPricing && Boolean(config.modules.vehicles.thirdPartyVehicles) && rental.supplierRentalCost != null;
   const [initialCustom] = useState(() => draftOf(customFields, rental.customFields));
   const [custom, setCustom] = useState(initialCustom);
   const { uploading, onBusy } = useUploadsInFlight();
@@ -294,6 +302,11 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
           const next = form.billableDays.trim() === "" ? null : numberOrUndefined(form.billableDays) ?? null;
           const current = rental.billableDays ?? null;
           if (next !== current) body.billableDays = next;
+        }
+        // Empty = back to the vehicle's supplier cost terms; a number is kept as typed.
+        if (showSupplierCost && supplierCostTouched) {
+          const next = form.supplierRentalCost.trim() === "" ? null : numberOrUndefined(form.supplierRentalCost) ?? null;
+          if (next === null || next !== rental.supplierRentalCost) body.supplierRentalCost = next;
         }
         if (f("notes").on && form.notes !== (rental.notes ?? "")) body.notes = form.notes;
         const customPayload = customFieldsPayload(customFields, custom, initialCustom);
@@ -436,6 +449,33 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
         </p>
       )}
 
+      {showSupplierCost && (
+        <Field
+          label={`Supplier rental cost (${config.locale.currency})`}
+          hint={
+            rental.supplierRentalCostManual
+              ? "Typed amount, kept when days change. Clear it to use the vehicle's supplier cost terms."
+              : "Worked out from the vehicle's supplier cost terms and follows chargeable-day changes. Type to override."
+          }
+          error={issue("supplierRentalCost")}
+        >
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min="0"
+              step="any"
+              placeholder="Automatic"
+              value={form.supplierRentalCost}
+              onChange={(e) => {
+                setSupplierCostTouched(true);
+                set({ supplierRentalCost: e.target.value });
+              }}
+            />
+          )}
+        </Field>
+      )}
+
       {f("notes").on && (
         <Field label={f("notes").label} hint={f("notes").help} error={issue("notes")}>
           {(id) => <Textarea id={id} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />}
@@ -460,8 +500,9 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
 function AssignVehicleForm({ rental, onDone }: { rental: RentalDetail; onDone: () => void }) {
   const { format, config, canSeeBookingPricing } = useWorkspace();
   const [vehicleId, setVehicleId] = useState(rental.vehicle?.id ?? "");
+  // Empty = worked out from the chosen vehicle's supplier cost terms; typing overrides it.
   const [supplierRentalCost, setSupplierRentalCost] = useState(
-    rental.supplierRentalCost != null ? String(rental.supplierRentalCost) : "",
+    rental.supplierRentalCost != null && rental.supplierRentalCostManual ? String(rental.supplierRentalCost) : "",
   );
   const availability = useAvailability(rental.startDate, rental.endDate, rental.id);
   const assign = useTenantMutation((request, body: unknown) =>
@@ -477,6 +518,9 @@ function AssignVehicleForm({ rental, onDone }: { rental: RentalDetail; onDone: (
   const chosen = options.find((a) => a.vehicle.id === vehicleId);
   const showSupplierCost =
     canSeeBookingPricing && Boolean(config.modules.vehicles.thirdPartyVehicles) && chosen?.ownership === "THIRD_PARTY";
+  const chargeDays = rental.billableDays ?? rental.totalDays;
+  const supplierCostTyped = supplierRentalCost !== "";
+  const supplierCostAuto = autoSupplierCost(chosen?.supplierCost, chargeDays);
 
   return (
     <div className="space-y-3 border border-brand/30 bg-brand/5 p-4">
@@ -526,17 +570,28 @@ function AssignVehicleForm({ rental, onDone }: { rental: RentalDetail; onDone: (
       {showSupplierCost && (
         <Field
           label={`Supplier rental cost (${config.locale.currency})`}
-          hint="Amount payable to the third-party vehicle supplier for this booking."
+          hint={
+            <>
+              {supplierCostHint(chosen?.supplierCost, chargeDays, format.money)}
+              {supplierCostTyped && (
+                <>
+                  {" "}
+                  <button type="button" className="underline" onClick={() => setSupplierRentalCost("")}>
+                    Use {format.money(supplierCostAuto)}
+                  </button>
+                </>
+              )}
+            </>
+          }
           error={assign.error?.issueFor("supplierRentalCost")}
         >
           {(id) => (
             <Input
               id={id}
               type="number"
-              required
               min="0"
               step="any"
-              value={supplierRentalCost}
+              value={supplierCostTyped ? supplierRentalCost : String(supplierCostAuto)}
               onChange={(e) => setSupplierRentalCost(e.target.value)}
             />
           )}
@@ -555,7 +610,7 @@ function AssignVehicleForm({ rental, onDone }: { rental: RentalDetail; onDone: (
             assign.mutate(
               {
                 vehicleId,
-                ...(showSupplierCost ? { supplierRentalCost: numberOrUndefined(supplierRentalCost) ?? 0 } : {}),
+                ...(showSupplierCost && supplierCostTyped ? { supplierRentalCost: numberOrUndefined(supplierRentalCost) ?? 0 } : {}),
               },
               {
                 onSuccess: (updated) => {
