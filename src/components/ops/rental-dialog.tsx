@@ -12,11 +12,12 @@ import {
 } from "@/components/ops/fields";
 import { PhotoThumb, useUploadsInFlight } from "@/components/ops/files";
 import { InspectionChecklist, photosPayload, type InspectionPhotos } from "@/components/ops/inspection-checklist";
+import { RenterSelect } from "@/components/ops/renter-select";
 import { PaymentForm } from "@/components/ops/payment-form";
 import { PAYMENT_TYPE_LABELS, RentalStatusBadge } from "@/components/ops/status";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Checkbox, Field, Input, Select, Textarea, numberOrUndefined } from "@/components/ui/field";
+import { Checkbox, Field, Input, Textarea, numberOrUndefined } from "@/components/ui/field";
 import { Badge, ErrorNote, Loading, table } from "@/components/ui/page";
 import { useApiDownload } from "@/lib/api";
 import type { Inspection, RentalDetail } from "@/lib/contract";
@@ -358,13 +359,13 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
               renters.isPending ? (
                 <Loading label="Loading renters" />
               ) : (
-                <Select id={id} required value={form.renterId} onChange={(e) => set({ renterId: e.target.value })}>
-                  {renters.data?.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.profileId} — {r.fullName} ({r.phone})
-                    </option>
-                  ))}
-                </Select>
+                <RenterSelect
+                  id={id}
+                  required
+                  renters={renters.data ?? []}
+                  value={form.renterId}
+                  onChange={(renterId) => set({ renterId })}
+                />
               )
             }
           </Field>
