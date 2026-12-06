@@ -164,7 +164,16 @@ function SupplierDossierView({ supplier }: { supplier: SupplierDossier }) {
         <Metric label="Linked vehicles" value={String(supplier.vehicles.length)} />
         <Metric label="Hire trips" value={String(hireCount)} note={supplier.hireHistory === null ? "No access" : undefined} />
         {canSeeBookingPricing && supplier.supplierCostsTotal != null && (
-          <Metric label="Supplier costs" value={format.money(supplier.supplierCostsTotal)} tone="amber" />
+          <Metric
+            label="Supplier costs"
+            value={format.money(supplier.supplierCostsTotal)}
+            note={
+              supplier.supplierLeaseCostsTotal
+                ? `${format.money(supplier.supplierHireCostsTotal ?? 0)} bookings · ${format.money(supplier.supplierLeaseCostsTotal)} leases to date`
+                : undefined
+            }
+            tone="amber"
+          />
         )}
       </div>
 

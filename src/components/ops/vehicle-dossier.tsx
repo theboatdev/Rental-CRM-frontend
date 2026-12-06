@@ -7,7 +7,7 @@ import { CostForm, FuelForm } from "@/components/ops/cost-forms";
 import { CustomFieldList, useFields, useHasCustomValues } from "@/components/ops/fields";
 import { FilePicker, FileLink, useUploadsInFlight } from "@/components/ops/files";
 import { DOCUMENT_ACCEPT } from "@/lib/uploads";
-import { FUEL_LABELS, OWNERSHIP_LABELS, RentalStatusBadge, TRANSMISSION_LABELS, VehicleStatusBadge } from "@/components/ops/status";
+import { FUEL_LABELS, OWNERSHIP_LABELS, RentalStatusBadge, SUPPLIER_COST_BASIS_LABELS, TRANSMISSION_LABELS, VehicleStatusBadge, describeSupplierCost } from "@/components/ops/status";
 import { VehicleForm } from "@/components/ops/vehicle-form";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -61,6 +61,9 @@ function Dossier({ vehicle, onClose }: { vehicle: VehicleDossier; onClose: () =>
     ...(f("transmission").on ? [[f("transmission").label, TRANSMISSION_LABELS[vehicle.transmission]] as [string, string]] : []),
     ...(f("fuelType").on ? [[f("fuelType").label, FUEL_LABELS[vehicle.fuelType]] as [string, string]] : []),
     ...(thirdPartyVehicles ? [["Ownership", OWNERSHIP_LABELS[vehicle.ownership ?? "OWNED"]] as [string, string]] : []),
+    ...(thirdPartyVehicles && vehicle.ownership === "THIRD_PARTY" && vehicle.supplierCost
+      ? [[`Supplier cost (${SUPPLIER_COST_BASIS_LABELS[vehicle.supplierCost.basis]})`, describeSupplierCost(vehicle.supplierCost, format.money)] as [string, string]]
+      : []),
     ...(secondary ? [[f("secondaryDailyRate").label, `${secondary}/day`] as [string, string]] : []),
     ...(f("notes").on && vehicle.notes ? [[f("notes").label, vehicle.notes] as [string, string]] : []),
   ];
@@ -99,7 +102,13 @@ function Dossier({ vehicle, onClose }: { vehicle: VehicleDossier; onClose: () =>
           <Metric
             label="Gross profit"
             value={format.money(stats.grossProfit)}
-            note={stats.supplierCosts !== undefined ? `${format.money(stats.supplierCosts)} supplier` : undefined}
+            note={
+              stats.supplierCosts === undefined
+                ? undefined
+                : stats.supplierLeaseCosts
+                  ? `${format.money(stats.supplierCosts)} supplier (${format.money(stats.supplierLeaseCosts)} lease)`
+                  : `${format.money(stats.supplierCosts)} supplier`
+            }
             tone={stats.grossProfit >= 0 ? "green" : "rose"}
           />
         )}

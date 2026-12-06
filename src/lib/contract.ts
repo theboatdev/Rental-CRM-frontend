@@ -104,7 +104,15 @@ export interface TenantConfig {
   };
   modules: {
     dashboard: Toggle;
-    vehicles: Toggle & { serviceIntervalKm: number; thirdPartyVehicles: boolean; rateOnVehicle: boolean };
+    vehicles: Toggle & {
+      serviceIntervalKm: number;
+      thirdPartyVehicles: boolean;
+      /** Supplier cost bases staff may pick on third-party vehicles. Absent on older configs (= all). */
+      supplierCostBases?: SupplierCostBasis[];
+      /** Pre-selected basis on new third-party vehicles. */
+      supplierCostDefaultBasis?: SupplierCostBasis;
+      rateOnVehicle: boolean;
+    };
     renters: Toggle;
     rentals: Toggle & {
       inspectionPoints: string[];
@@ -169,6 +177,22 @@ export type Transmission = "AUTOMATIC" | "MANUAL";
 export type FuelType = "PETROL" | "DIESEL" | "HYBRID" | "ELECTRIC";
 /** Owned fleet vs supplier-sourced. Meaningful when modules.vehicles.thirdPartyVehicles is on. */
 export type VehicleOwnership = "OWNED" | "THIRD_PARTY";
+/**
+ * How a third-party vehicle's supplier charges the tenant: DAILY (× billable days per booking),
+ * MONTHLY (lease accrued over the contract dates, rented or not), FIXED (flat per booking).
+ */
+export type SupplierCostBasis = "DAILY" | "MONTHLY" | "FIXED";
+export const SUPPLIER_COST_BASES: SupplierCostBasis[] = ["DAILY", "MONTHLY", "FIXED"];
+
+/** What the tenant pays the supplier for a third-party vehicle (not the renter's rate). */
+export interface SupplierCost {
+  basis: SupplierCostBasis;
+  amount: number;
+  /** MONTHLY: YYYY-MM-DD lease start. */
+  startDate: string | null;
+  /** MONTHLY: YYYY-MM-DD lease end; null = ongoing. */
+  endDate: string | null;
+}
 
 export interface VehicleRef {
   id: string;
@@ -185,8 +209,12 @@ export interface VehicleStats {
   fuelCosts?: number;
   fuelLiters?: number;
   revenue?: number;
-  /** Present when third-party vehicle tracking is on. */
+  /** supplierHireCosts + supplierLeaseCosts; present when third-party vehicle tracking is on. */
   supplierCosts?: number;
+  /** Supplier cost recorded on bookings (DAILY / FIXED terms or typed amounts). */
+  supplierHireCosts?: number;
+  /** MONTHLY supplier leases accrued over the period. */
+  supplierLeaseCosts?: number;
   /** revenue − supplierCosts; present when third-party vehicle tracking is on. */
   grossProfit?: number;
   operatingCosts?: number;
@@ -220,6 +248,8 @@ export interface Vehicle extends VehicleRef {
   ownership: VehicleOwnership;
   /** Linked supplier when ownership is THIRD_PARTY and the suppliers module is on. */
   supplierId?: string | null;
+  /** Supplier cost terms of a THIRD_PARTY vehicle; null when none. Absent when booking pricing is hidden. */
+  supplierCost?: SupplierCost | null;
   thumbnail: string | null;
   notes: string;
   customFields: CustomFieldValues;
@@ -253,8 +283,10 @@ export interface Supplier {
 export interface SupplierDossier extends Supplier {
   vehicles: Vehicle[];
   hireHistory: Rental[] | null;
-  /** Sum of supplierRentalCost across hire history, when history is present. */
+  /** Booking supplier costs (when history is present) plus MONTHLY leases accrued to date. */
   supplierCostsTotal?: number;
+  supplierHireCostsTotal?: number;
+  supplierLeaseCostsTotal?: number;
 }
 
 export interface VehicleWithStats extends Vehicle {
@@ -271,6 +303,8 @@ export interface VehicleDossier extends VehicleWithStats {
 export interface Availability {
   vehicle: VehicleRef;
   ownership: VehicleOwnership;
+  /** Third-party vehicles' supplier cost terms, for pre-filling the booking's supplier cost. */
+  supplierCost?: SupplierCost | null;
   /** Absent when booking pricing is hidden from this caller. */
   dailyRate?: number;
   /** Absent when booking pricing is hidden from this caller. */
@@ -414,6 +448,8 @@ export interface Rental {
   depositAmount?: number;
   /** Amount payable to a third-party supplier; present when recorded on the booking. */
   supplierRentalCost?: number;
+  /** false = worked out from the vehicle's supplier cost terms; true = typed by staff. */
+  supplierRentalCostManual?: boolean;
   paidAmount: number;
   /** Absent when booking pricing is hidden from this caller. */
   balance?: number;
@@ -523,6 +559,8 @@ export interface Dashboard {
     revenue?: number;
     /** Present when third-party vehicle tracking is on. */
     supplierCosts?: number;
+    supplierHireCosts?: number;
+    supplierLeaseCosts?: number;
     /** revenue − supplierCosts; present when third-party vehicle tracking is on. */
     grossProfit?: number;
     operatingCosts?: number;

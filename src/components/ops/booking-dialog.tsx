@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Select, Textarea, numberOrUndefined } from "@/components/ui/field";
 import { ErrorNote, Loading } from "@/components/ui/page";
+import { autoSupplierCost, supplierCostHint } from "@/components/ops/supplier-cost";
 import type { RentalDetail, ReservationMode } from "@/lib/contract";
 import { addDays, rentalDays } from "@/lib/dates";
 import { useAvailability, useRenters, useTenantMutation } from "@/lib/queries";
@@ -87,7 +88,11 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
   const isThirdParty = chosenVehicle?.ownership === "THIRD_PARTY";
   const showSupplierCost =
     canSeeBookingPricing && Boolean(config.modules.vehicles.thirdPartyVehicles) && showVehiclePicker && Boolean(isThirdParty);
-  const supplierCost = showSupplierCost ? (numberOrUndefined(form.supplierRentalCost) ?? 0) : 0;
+  // Empty = worked out from the vehicle's supplier cost terms (the API does the same); typing overrides it.
+  const supplierTerms = chosenVehicle?.supplierCost ?? null;
+  const supplierCostTyped = form.supplierRentalCost !== "";
+  const supplierCostAuto = autoSupplierCost(supplierTerms, Math.max(days, 0));
+  const supplierCost = showSupplierCost ? (supplierCostTyped ? (numberOrUndefined(form.supplierRentalCost) ?? 0) : supplierCostAuto) : 0;
   const customerRevenue = Math.max(days, 0) * rate;
   const grossProfit = customerRevenue - supplierCost;
   const canAdvance = moduleOn("payments") && can("payments:record");
@@ -125,7 +130,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
             : {}),
           notes: form.notes,
         }),
-        ...(showSupplierCost ? { supplierRentalCost: numberOrUndefined(form.supplierRentalCost) ?? 0 } : {}),
+        ...(showSupplierCost && supplierCostTyped ? { supplierRentalCost: numberOrUndefined(form.supplierRentalCost) ?? 0 } : {}),
         ...(canAdvance && advance
           ? {
               advance: {
@@ -329,17 +334,28 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
             {showSupplierCost && (
               <Field
                 label={`Supplier rental cost (${config.locale.currency})`}
-                hint="Amount payable to the third-party vehicle supplier for this booking."
+                hint={
+                  <>
+                    {supplierCostHint(supplierTerms, Math.max(days, 0), format.money)}
+                    {supplierCostTyped && (
+                      <>
+                        {" "}
+                        <button type="button" className="underline" onClick={() => set({ supplierRentalCost: "" })}>
+                          Use {format.money(supplierCostAuto)}
+                        </button>
+                      </>
+                    )}
+                  </>
+                }
                 error={issue("supplierRentalCost")}
               >
                 {(id) => (
                   <Input
                     id={id}
                     type="number"
-                    required
                     min="0"
                     step="any"
-                    value={form.supplierRentalCost}
+                    value={supplierCostTyped ? form.supplierRentalCost : String(supplierCostAuto)}
                     onChange={(e) => set({ supplierRentalCost: e.target.value })}
                   />
                 )}

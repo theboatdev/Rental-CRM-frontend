@@ -95,7 +95,11 @@ function DashboardBody({ data }: { data: Dashboard }) {
               <Stat
                 label="Gross profit"
                 value={format.money(totals.grossProfit)}
-                note={`${format.money(totals.supplierCosts ?? 0)} supplier costs`}
+                note={
+                  totals.supplierLeaseCosts
+                    ? `${format.money(totals.supplierCosts ?? 0)} supplier costs (${format.money(totals.supplierLeaseCosts)} leases)`
+                    : `${format.money(totals.supplierCosts ?? 0)} supplier costs`
+                }
                 tone={(totals.grossProfit ?? 0) >= 0 ? "green" : "rose"}
               />
             )}
@@ -121,7 +125,12 @@ function DashboardBody({ data }: { data: Dashboard }) {
               bars={[
                 { label: "Revenue", value: totals.revenue ?? 0, color: "#587565" },
                 ...(totals.supplierCosts !== undefined
-                  ? [{ label: "Supplier hire", value: totals.supplierCosts, color: "#7a6a58" }]
+                  ? totals.supplierLeaseCosts
+                    ? [
+                        { label: "Supplier hire", value: totals.supplierHireCosts ?? 0, color: "#7a6a58" },
+                        { label: "Supplier leases", value: totals.supplierLeaseCosts, color: "#94846f" },
+                      ]
+                    : [{ label: "Supplier hire", value: totals.supplierCosts, color: "#7a6a58" }]
                   : []),
                 { label: "Workshop", value: totals.serviceCosts ?? 0, color: "#b28b52" },
                 { label: "Fuel", value: totals.fuelCosts ?? 0, color: "#ad6965" },

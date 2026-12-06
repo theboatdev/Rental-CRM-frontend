@@ -5,11 +5,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CustomFieldInputs, customFieldsPayload, draftOf, useFields, withoutOff } from "@/components/ops/fields";
 import { FilePicker, useUploadsInFlight } from "@/components/ops/files";
-import { FUEL_LABELS, OWNERSHIP_LABELS, TRANSMISSION_LABELS } from "@/components/ops/status";
+import { FUEL_LABELS, OWNERSHIP_LABELS, SUPPLIER_COST_BASIS_LABELS, SUPPLIER_COST_UNIT, TRANSMISSION_LABELS } from "@/components/ops/status";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea, numberOrUndefined } from "@/components/ui/field";
 import { ErrorNote } from "@/components/ui/page";
-import type { FuelType, Transmission, UploadedFile, Vehicle, VehicleOwnership } from "@/lib/contract";
+import { SUPPLIER_COST_BASES, type FuelType, type SupplierCostBasis, type Transmission, type UploadedFile, type Vehicle, type VehicleOwnership } from "@/lib/contract";
 import { useSuppliers, useTenantMutation } from "@/lib/queries";
 import { DOCUMENT_ACCEPT, PHOTO_ACCEPT, useFileUpload } from "@/lib/uploads";
 import { useWorkspace } from "@/lib/workspace";
@@ -98,6 +98,14 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
   const suppliersOn = thirdPartyVehicles && moduleOn("suppliers");
   const suppliers = useSuppliers(suppliersOn);
   const activeSuppliers = (suppliers.data ?? []).filter((s) => s.status === "ACTIVE" || s.id === vehicle?.supplierId);
+  // Bases the workspace allows (admin config), plus the vehicle's current one so older terms stay editable.
+  const allowedBases = config.modules.vehicles.supplierCostBases ?? SUPPLIER_COST_BASES;
+  const savedTerms = vehicle?.supplierCost ?? null;
+  const basisOptions = SUPPLIER_COST_BASES.filter((b) => allowedBases.includes(b) || b === savedTerms?.basis);
+  const defaultBasis: SupplierCostBasis =
+    config.modules.vehicles.supplierCostDefaultBasis && allowedBases.includes(config.modules.vehicles.supplierCostDefaultBasis)
+      ? config.modules.vehicles.supplierCostDefaultBasis
+      : basisOptions[0];
   const [form, setForm] = useState({
     plateNumber: vehicle?.plateNumber ?? "",
     make: vehicle?.make ?? "",
@@ -111,6 +119,10 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
     mileage: vehicle ? String(vehicle.mileage) : "",
     ownership: (vehicle?.ownership ?? "OWNED") as VehicleOwnership,
     supplierId: vehicle?.supplierId ?? "",
+    supplierCostBasis: savedTerms?.basis ?? defaultBasis,
+    supplierCostAmount: savedTerms ? String(savedTerms.amount) : "",
+    supplierCostStart: savedTerms?.startDate ?? "",
+    supplierCostEnd: savedTerms?.endDate ?? "",
     notes: vehicle?.notes ?? "",
   });
   const [savedPhoto, setSavedPhoto] = useState(vehicle?.thumbnail ?? null);
@@ -135,6 +147,20 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const issue = (path: string) => save.error?.issueFor(path);
   const showSecondary = canSeeBookingPricing && Boolean(secondaryCurrency) && f("secondaryDailyRate").on;
+  const showSupplierCost = thirdPartyVehicles && canSeeBookingPricing && form.ownership === "THIRD_PARTY";
+  const monthly = form.supplierCostBasis === "MONTHLY";
+  // Omitted when no amount was entered: the API asks for one on new third-party vehicles and
+  // leaves older vehicles without terms untouched.
+  const supplierCostPayload =
+    showSupplierCost && form.supplierCostAmount !== ""
+      ? {
+          supplierCost: {
+            basis: form.supplierCostBasis,
+            amount: numberOrUndefined(form.supplierCostAmount) ?? 0,
+            ...(monthly ? { startDate: form.supplierCostStart || null, endDate: form.supplierCostEnd || null } : {}),
+          },
+        }
+      : {};
 
   return (
     <form
@@ -173,6 +199,7 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
                   ...(suppliersOn
                     ? { supplierId: form.ownership === "THIRD_PARTY" && form.supplierId ? form.supplierId : null }
                     : {}),
+                  ...supplierCostPayload,
                 }
               : {}),
             customFields: customFieldsPayload(customFields, custom, vehicle ? initialCustom : undefined),
@@ -313,6 +340,59 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
                 </Select>
               )}
             </Field>
+          )}
+          {showSupplierCost && (
+            <>
+              <Field label="Supplier cost basis" hint="How the supplier charges you for this vehicle" error={issue("supplierCost.basis")}>
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={form.supplierCostBasis}
+                    onChange={(e) => set({ supplierCostBasis: e.target.value as SupplierCostBasis })}
+                  >
+                    {basisOptions.map((basis) => (
+                      <option key={basis} value={basis}>
+                        {SUPPLIER_COST_BASIS_LABELS[basis]}
+                        {!allowedBases.includes(basis) ? " (no longer offered)" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field
+                label={`Supplier cost (${currency} ${SUPPLIER_COST_UNIT[form.supplierCostBasis]})`}
+                hint={
+                  monthly
+                    ? "Counted in supplier costs for every day of the lease, rented or not"
+                    : form.supplierCostBasis === "DAILY"
+                      ? "Pre-fills each booking: amount × billable days"
+                      : "Pre-fills each booking with this amount"
+                }
+                error={issue("supplierCost") ?? issue("supplierCost.amount")}
+              >
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    required={!savedTerms}
+                    min="0"
+                    step="any"
+                    value={form.supplierCostAmount}
+                    onChange={(e) => set({ supplierCostAmount: e.target.value })}
+                  />
+                )}
+              </Field>
+              {monthly && (
+                <>
+                  <Field label="Lease start" error={issue("supplierCost.startDate")}>
+                    {(id) => <Input id={id} type="date" required value={form.supplierCostStart} onChange={(e) => set({ supplierCostStart: e.target.value })} />}
+                  </Field>
+                  <Field label="Lease end" hint="Leave empty while the lease is ongoing" error={issue("supplierCost.endDate")}>
+                    {(id) => <Input id={id} type="date" min={form.supplierCostStart || undefined} value={form.supplierCostEnd} onChange={(e) => set({ supplierCostEnd: e.target.value })} />}
+                  </Field>
+                </>
+              )}
+            </>
           )}
         </div>
       )}
