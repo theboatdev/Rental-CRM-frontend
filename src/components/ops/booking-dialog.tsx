@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { CustomFieldInputs, customFieldsPayload, draftOf, useFields, withoutOff } from "@/components/ops/fields";
 import { useUploadsInFlight } from "@/components/ops/files";
 import { InspectionChecklist, photosPayload, type InspectionPhotos } from "@/components/ops/inspection-checklist";
+import { RenterSelect } from "@/components/ops/renter-select";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Select, Textarea, numberOrUndefined } from "@/components/ui/field";
@@ -168,14 +169,13 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
             renters.isPending ? (
               <Loading label="Loading renters" />
             ) : (
-              <Select id={id} required value={form.renterId} onChange={(e) => set({ renterId: e.target.value })}>
-                <option value="">Choose a renter…</option>
-                {renters.data?.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.profileId} — {r.fullName} ({r.phone}){r.compliance.ok ? "" : " · missing documents"}
-                  </option>
-                ))}
-              </Select>
+              <RenterSelect
+                id={id}
+                required
+                renters={renters.data ?? []}
+                value={form.renterId}
+                onChange={(renterId) => set({ renterId })}
+              />
             )
           }
         </Field>
