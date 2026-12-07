@@ -82,6 +82,10 @@ export type CustomField = CustomFieldBase &
 /** A record's custom field values by key: text, YYYY-MM-DD dates and select option keys as strings, files as `FileView`s. */
 export type CustomFieldValues = Record<string, string | number | boolean | FileView>;
 
+/** Built-in filters of the fleet tab, in their default order. */
+export type VehicleFilter = "status" | "transmission" | "fuelType" | "ownership" | "make" | "documentAlerts";
+export const VEHICLE_FILTERS: VehicleFilter[] = ["status", "transmission", "fuelType", "ownership", "make", "documentAlerts"];
+
 export interface TenantConfig {
   schemaVersion: number;
   branding: {
@@ -112,6 +116,8 @@ export interface TenantConfig {
       /** Pre-selected basis on new third-party vehicles. */
       supplierCostDefaultBasis?: SupplierCostBasis;
       rateOnVehicle: boolean;
+      /** The fleet tab's filters, next to its search bar. Absent on older configs (= every built-in filter). */
+      filters?: { builtIn: VehicleFilter[]; customFields: string[] };
     };
     renters: Toggle;
     rentals: Toggle & {

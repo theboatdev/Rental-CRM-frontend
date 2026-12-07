@@ -2,7 +2,7 @@ import { Badge, type Tone } from "@/components/ui/page";
 import type { PaymentType, Rental, SupplierCost, SupplierCostBasis, VehicleStatus } from "@/lib/contract";
 
 const VEHICLE_TONES: Record<VehicleStatus, Tone> = { AVAILABLE: "green", RENTED: "brand", MAINTENANCE: "amber" };
-const VEHICLE_LABELS: Record<VehicleStatus, string> = { AVAILABLE: "Available", RENTED: "Rented", MAINTENANCE: "Maintenance" };
+export const VEHICLE_LABELS: Record<VehicleStatus, string> = { AVAILABLE: "Available", RENTED: "Rented", MAINTENANCE: "Maintenance" };
 
 export const VehicleStatusBadge = ({ status }: { status: VehicleStatus }) => <Badge tone={VEHICLE_TONES[status]}>{VEHICLE_LABELS[status]}</Badge>;
 

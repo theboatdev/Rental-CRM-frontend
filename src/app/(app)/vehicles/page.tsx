@@ -7,6 +7,7 @@ import { useListColumns } from "@/components/ops/fields";
 import { VehicleDossierDialog } from "@/components/ops/vehicle-dossier";
 import { VehicleForm } from "@/components/ops/vehicle-form";
 import { FUEL_LABELS, TRANSMISSION_LABELS, VehicleStatusBadge } from "@/components/ops/status";
+import { useVehicleFilters, VehicleFilterBar } from "@/components/ops/vehicle-filters";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -14,6 +15,7 @@ import { EmptyState, ErrorNote, Loading, PageHeader } from "@/components/ui/page
 import type { VehicleWithStats } from "@/lib/contract";
 import { useVehicles } from "@/lib/queries";
 import { vehicleDocumentAlert } from "@/lib/vehicle-documents";
+import { filterVehicles, isFiltering, type FilterSelections } from "@/lib/vehicle-filters";
 import { useWorkspace } from "@/lib/workspace";
 
 export default function VehiclesPage() {
@@ -26,7 +28,13 @@ export default function VehiclesPage() {
   );
 }
 
-/** The fleet. `?open=<id>` opens a vehicle's dossier (linked from the dashboard). */
+const NO_VEHICLES: VehicleWithStats[] = [];
+
+/**
+ * The fleet, with a search box and the filters the config turns on. `?open=<id>`
+ * opens a vehicle's dossier (linked from the dashboard); search and filters
+ * live in state, so opening a dossier keeps them.
+ */
 function Vehicles() {
   const { can, config } = useWorkspace();
   const vehicles = useVehicles();
@@ -36,6 +44,16 @@ function Vehicles() {
   const openId = params.get("open");
   const open = (id: string | null) => router.replace(id ? `/vehicles?open=${id}` : "/vehicles", { scroll: false });
   const count = vehicles.data?.length ?? 0;
+  const all = vehicles.data ?? NO_VEHICLES;
+  const [query, setQuery] = useState("");
+  const [selections, setSelections] = useState<FilterSelections>({});
+  const filters = useVehicleFilters(all);
+  const filtering = isFiltering(query, selections);
+  const shown = filtering ? filterVehicles(all, filters, query, selections) : all;
+  const clear = () => {
+    setQuery("");
+    setSelections({});
+  };
 
   return (
     <div className="space-y-6">
@@ -53,8 +71,29 @@ function Vehicles() {
       {vehicles.isPending && <Loading />}
       <ErrorNote error={vehicles.error} />
       {vehicles.data?.length === 0 && <EmptyState>No vehicles yet. Add the first one to start taking bookings.</EmptyState>}
+      {count > 0 && (
+        <VehicleFilterBar
+          filters={filters}
+          query={query}
+          onQueryChange={setQuery}
+          selections={selections}
+          onSelectionsChange={setSelections}
+          vehicles={all}
+          shown={shown.length}
+          onClear={clear}
+          filtering={filtering}
+        />
+      )}
+      {count > 0 && shown.length === 0 && (
+        <EmptyState>
+          No vehicles match these filters.{" "}
+          <button type="button" onClick={clear} className="font-semibold text-brand underline">
+            Clear them
+          </button>
+        </EmptyState>
+      )}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {vehicles.data?.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} onOpen={() => open(vehicle.id)} />)}
+        {shown.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} onOpen={() => open(vehicle.id)} />)}
       </div>
 
       {adding && (
