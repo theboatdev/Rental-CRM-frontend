@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFields } from "@/components/ops/fields";
 import { FUEL_LABELS, OWNERSHIP_LABELS, TRANSMISSION_LABELS, VEHICLE_LABELS } from "@/components/ops/status";
 import { Checkbox } from "@/components/ui/field";
+import { SearchInput } from "@/components/ui/search-input";
 import { VEHICLE_FILTERS, type VehicleFilter, type VehicleWithStats } from "@/lib/contract";
 import { vehicleDocumentAlert } from "@/lib/vehicle-documents";
 import type { FilterOption, FilterSelections, VehicleFilterDef } from "@/lib/vehicle-filters";
@@ -114,17 +115,7 @@ export function VehicleFilterBar({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-60 flex-1 sm:max-w-sm">
-          <span className="sr-only">Search vehicles</span>
-          <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Search by plate, make or model"
-            className="min-h-10 w-full rounded-md border border-line bg-panel py-2 pr-3 pl-9 font-sans text-base text-ink placeholder:text-muted/70 sm:text-sm"
-          />
-        </label>
+        <SearchInput value={query} onChange={onQueryChange} label="Search vehicles" placeholder="Search by plate, make or model" />
         {filters.map((filter) => (
           <FilterMenu
             key={filter.key}

@@ -10,8 +10,10 @@ import { RentalStatusBadge } from "@/components/ops/status";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorNote, Loading, PageHeader, Panel, table } from "@/components/ui/page";
+import { SearchInput } from "@/components/ui/search-input";
 import type { Rental, RentalStatus } from "@/lib/contract";
 import { useRentals } from "@/lib/queries";
+import { matchesWords } from "@/lib/search";
 import { useWorkspace } from "@/lib/workspace";
 
 const FILTERS: Array<{ value: RentalStatus | "open" | undefined; label: string }> = [
@@ -21,6 +23,18 @@ const FILTERS: Array<{ value: RentalStatus | "open" | undefined; label: string }
   { value: "ACTIVE", label: "On the road" },
   { value: "COMPLETED", label: "Completed" },
   { value: "CANCELLED", label: "Cancelled" },
+];
+
+/** What the search box looks in: the codes, the vehicle (or the make and model held), and the renter. */
+const searchTexts = (r: Rental) => [
+  r.code,
+  r.bookingCode,
+  r.vehicle?.plateNumber,
+  r.vehicle?.make ?? r.requestedMake,
+  r.vehicle?.model ?? r.requestedModel,
+  r.renter.fullName,
+  r.renter.profileId,
+  r.renter.phone,
 ];
 
 export default function RentalsPage() {
@@ -33,7 +47,10 @@ export default function RentalsPage() {
   );
 }
 
-/** Rentals and bookings. `?open=<id>` opens one, `?new=1` starts a booking (links from the dashboard and calendar). */
+/**
+ * Rentals and bookings, with a search box and status tabs that combine.
+ * `?open=<id>` opens one, `?new=1` starts a booking (links from the dashboard and calendar).
+ */
 function Rentals() {
   const { can, canSeeBookingPricing, format } = useWorkspace();
   const params = useSearchParams();
@@ -42,6 +59,9 @@ function Rentals() {
   const [booking, setBooking] = useState(params.get("new") === "1");
   const openId = params.get("open");
   const rentals = useRentals(filter);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const shown = rentals.data && (searching ? rentals.data.filter((r) => matchesWords(searchTexts(r), query)) : rentals.data);
   const { builtIn: field } = useFields("rentals");
   // The table shows these built-in fields in its own way; the config decides whether the rate shows.
   const { listed, columns } = useListColumns<Rental>("rentals", ["renter", "vehicle", "startDate", "endDate", "dailyRate"]);
@@ -51,7 +71,7 @@ function Rentals() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`Contracts · ${rentals.data?.length ?? "…"} shown`}
+        eyebrow={`Contracts · ${shown?.length ?? "…"} shown`}
         title="Rentals"
         actions={
           can("rentals:create") && (
@@ -62,25 +82,36 @@ function Rentals() {
         }
       />
 
-      <div className="flex flex-wrap gap-1 font-sans text-xs font-semibold">
-        {FILTERS.map((f) => (
-          <button
-            key={f.label}
-            type="button"
-            onClick={() => setFilter(f.value)}
-            aria-pressed={filter === f.value}
-            className={`min-h-10 rounded-md border px-3 py-2 ${filter === f.value ? "border-ink bg-ink text-white" : "border-ink/15 bg-panel text-muted hover:text-ink"}`}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput value={query} onChange={setQuery} label="Search rentals" placeholder="Search by code, plate, vehicle, renter or phone" />
+        <div className="flex flex-wrap gap-1 font-sans text-xs font-semibold">
+          {FILTERS.map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              onClick={() => setFilter(f.value)}
+              aria-pressed={filter === f.value}
+              className={`min-h-10 rounded-md border px-3 py-2 ${filter === f.value ? "border-ink bg-ink text-white" : "border-ink/15 bg-panel text-muted hover:text-ink"}`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <Panel>
         {rentals.isPending && <Loading />}
         <ErrorNote error={rentals.error} className="m-4" />
         {rentals.data?.length === 0 && <EmptyState>No rentals here yet.</EmptyState>}
-        {rentals.data && rentals.data.length > 0 && (
+        {rentals.data && rentals.data.length > 0 && shown?.length === 0 && (
+          <EmptyState>
+            No rentals match “{query.trim()}”.{" "}
+            <button type="button" onClick={() => setQuery("")} className="font-semibold text-brand underline">
+              Clear the search
+            </button>
+          </EmptyState>
+        )}
+        {shown && shown.length > 0 && (
           <div className={table.wrap}>
             <table className={table.table}>
               <thead className={table.head}>
@@ -101,7 +132,7 @@ function Rentals() {
                 </tr>
               </thead>
               <tbody>
-                {rentals.data.map((r) => (
+                {shown.map((r) => (
                   <tr key={r.id} className={`${table.row} cursor-pointer`} onClick={() => openRental(r.id)}>
                     <td className={`${table.td} font-semibold text-ink`}>{r.code}</td>
                     <td className={`${table.td} font-semibold text-brand`}>
