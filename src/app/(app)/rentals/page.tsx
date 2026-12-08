@@ -153,6 +153,7 @@ function Rentals() {
                       </div>
                       <div className="text-xs text-muted">
                         {r.totalDays} days
+                        {r.extraDays > 0 ? ` + ${r.extraDays} extra` : ""}
                         {canSeeBookingPricing && listed("dailyRate") && r.dailyRate != null ? ` @ ${format.money(r.dailyRate)}` : ""}
                       </div>
                     </td>

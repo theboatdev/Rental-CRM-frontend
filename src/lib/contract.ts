@@ -128,6 +128,10 @@ export interface TenantConfig {
       reservationMode: "specificVehicle" | "vehicleClass" | "both";
       /** When on, roles without financials:view don't see booking/vehicle rates, totals or deposits. */
       hideBookingPricingWithoutFinancials: boolean;
+      /** How extensions and late returns are charged. Absent on older configs (= customRate). */
+      extraDaysPricing?: "customRate" | "dailyRatePlusLateFee";
+      /** dailyRatePlusLateFee: the late fee pre-filled on a late return; 0 = none. */
+      defaultLateFee?: number;
     };
     calendar: Toggle;
     payments: Toggle;
@@ -426,6 +430,23 @@ export interface AvailabilityResponse {
   reservationMode: ReservationMode;
 }
 
+/** Days added after booking: an extension of an active rental, or a late return. Charged at their own rate. */
+export interface ExtraPeriod {
+  kind: "EXTENSION" | "LATE_RETURN";
+  /** First and last extra day, YYYY-MM-DD, inclusive. */
+  from: string;
+  to: string;
+  days: number;
+  /** Absent when booking pricing is hidden from this caller. */
+  dailyRate?: number;
+  /** days × dailyRate. Absent when booking pricing is hidden. */
+  extraCharge?: number;
+  /** One-off fee on a late return (0 = none). Absent when booking pricing is hidden. */
+  lateFee?: number;
+  at: string | null;
+  by: { id: string; name: string } | null;
+}
+
 export interface Rental {
   id: string;
   code: string;
@@ -443,7 +464,14 @@ export interface Rental {
   startDate: string;
   endDate: string;
   actualReturnDate: string | null;
+  /** The tenant's calendar day of the return, YYYY-MM-DD. */
+  actualReturnDay: string | null;
+  /** The booked days. Extensions and late returns are in extraPeriods. */
   totalDays: number;
+  /** Σ extraPeriods.days. */
+  extraDays: number;
+  /** Their charges are part of totalAmount. */
+  extraPeriods: ExtraPeriod[];
   /** Null = same as totalDays. When set, totalAmount = billableDays × dailyRate. */
   billableDays: number | null;
   /** Absent when booking pricing is hidden from this caller. */
