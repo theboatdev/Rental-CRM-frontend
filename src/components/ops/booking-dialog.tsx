@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CustomFieldInputs, customFieldsPayload, draftOf, useFields, withoutOff } from "@/components/ops/fields";
 import { useUploadsInFlight } from "@/components/ops/files";
+import { AvailabilitySelect } from "@/components/ops/availability-select";
 import { InspectionChecklist, photosPayload, type InspectionPhotos } from "@/components/ops/inspection-checklist";
 import { RenterSelect } from "@/components/ops/renter-select";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Select, Textarea, numberOrUndefined } from "@/components/ui/field";
 import { ErrorNote, Loading } from "@/components/ui/page";
 import { autoSupplierCost, supplierCostHint } from "@/components/ops/supplier-cost";
-import type { RentalDetail, ReservationMode } from "@/lib/contract";
+import type { Availability, RentalDetail, ReservationMode, VehicleClassAvailability } from "@/lib/contract";
 import { addDays, rentalDays } from "@/lib/dates";
 import { useAvailability, useRenters, useTenantMutation } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
@@ -22,6 +23,16 @@ export interface BookingDefaults {
 }
 
 type PickStyle = "vehicle" | "class";
+
+// The vehicle and make/model dropdowns' option accessors (stable, so the dropdowns don't redo their lists needlessly).
+const vehicleKey = (a: Availability) => a.vehicle.id;
+const vehicleLabel = (a: Availability) => `${a.vehicle.plateNumber} · ${a.vehicle.make} ${a.vehicle.model}`;
+const vehicleSearch = (a: Availability) => [a.vehicle.plateNumber, a.vehicle.make, a.vehicle.model];
+const classKey = (c: VehicleClassAvailability) => `${c.make}|${c.model}`;
+const classLabel = (c: VehicleClassAvailability) => `${c.make} ${c.model}`;
+const classSearch = (c: VehicleClassAvailability) => [c.make, c.model];
+const isAvailable = (option: { available: boolean }) => option.available;
+const reasonOf = (option: { reason: string | null }) => option.reason;
 
 /**
  * Books a vehicle for a renter (POST /rentals). The backend checks the dates,
@@ -108,6 +119,15 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
   const offerFullPayment = !moduleOn("payments") || canAdvance;
   const advanceValue = collectsInFull ? String(fullAmount) : form.advance;
   const selectionReady = showVehiclePicker ? Boolean(chosenVehicle?.available) : Boolean(chosenClass?.available);
+  // Why the vehicle dropdowns can't be used yet, if they can't.
+  const pickerBlocked =
+    days < 1
+      ? "Pick a return date after the pickup date first"
+      : !availability.data
+        ? availability.error
+          ? "Availability couldn't be loaded"
+          : "Checking availability…"
+        : undefined;
 
   const switchStyle = (next: PickStyle) => {
     setPickStyle(next);
@@ -207,41 +227,37 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
           <fieldset>
             <legend className="mb-2 text-xs font-semibold tracking-normal text-muted">
               {f("vehicle").label}
-              {canSeeBookingPricing ? " · rate per day" : ""}
             </legend>
             {f("vehicle").help && <p className="mb-2 text-xs text-muted">{f("vehicle").help}</p>}
-            {days < 1 && <p className="text-rose-700">The return date must be after the pickup date.</p>}
-            {availability.isFetching && <Loading label="Checking availability" />}
+            <AvailabilitySelect
+              label={f("vehicle").label}
+              required={showVehiclePicker}
+              items={availability.data?.vehicles ?? []}
+              keyOf={vehicleKey}
+              value={form.vehicleId}
+              onChange={(vehicleId) => set({ vehicleId, dailyRate: "", depositAmount: "", supplierRentalCost: "" })}
+              searchTexts={vehicleSearch}
+              labelOf={vehicleLabel}
+              details={(a) =>
+                [
+                  canSeeBookingPricing && a.dailyRate != null ? `${format.money(a.dailyRate)}/day` : null,
+                  config.modules.vehicles.thirdPartyVehicles && a.ownership === "THIRD_PARTY" ? "Third-party" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              }
+              isAvailable={isAvailable}
+              reasonOf={reasonOf}
+              placeholder="Search by plate, make or model…"
+              noun="vehicles"
+              unavailableMessage={pickerBlocked}
+            />
             <ErrorNote error={availability.error} />
-            <div className="grid gap-2 sm:grid-cols-2">
-              {availability.data?.vehicles.map((a) => (
-                <label
-                  key={a.vehicle.id}
-                  className={`flex items-start gap-3 border p-3 ${!a.available ? "bg-paper opacity-50" : form.vehicleId === a.vehicle.id ? "border-brand bg-brand/5" : "border-ink/15"}`}
-                >
-                  <input
-                    type="radio"
-                    name="vehicle"
-                    className="mt-0.5 accent-[var(--brand)]"
-                    required={showVehiclePicker}
-                    disabled={!a.available}
-                    checked={form.vehicleId === a.vehicle.id}
-                    onChange={() => set({ vehicleId: a.vehicle.id, dailyRate: "", depositAmount: "", supplierRentalCost: "" })}
-                  />
-                  <span>
-                    <strong className="text-ink">
-                      {a.vehicle.make} {a.vehicle.model}
-                    </strong>
-                    <br />
-                    {a.vehicle.plateNumber}
-                    {canSeeBookingPricing && a.dailyRate != null ? ` · ${format.money(a.dailyRate)}` : ""}
-                    {config.modules.vehicles.thirdPartyVehicles && a.ownership === "THIRD_PARTY" ? " · Third-party" : ""}
-                    <br />
-                    <span className={a.available ? "text-emerald-700" : "text-rose-700"}>{a.reason ?? "Available for these dates"}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            {chosenVehicle && !chosenVehicle.available && (
+              <p className="mt-1 text-xs font-semibold text-rose-700">
+                {chosenVehicle.vehicle.plateNumber} isn&apos;t free for these dates{chosenVehicle.reason ? `: ${chosenVehicle.reason}` : ""}. Pick another vehicle or change the dates.
+              </p>
+            )}
             {issue("vehicleId") && <p className="mt-1 text-xs font-semibold text-rose-700">{issue("vehicleId")}</p>}
           </fieldset>
         )}
@@ -250,43 +266,35 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
           <fieldset>
             <legend className="mb-2 text-xs font-semibold tracking-normal text-muted">
               Vehicle make &amp; model
-              {canSeeBookingPricing ? " · rate per day" : ""}
             </legend>
             <p className="mb-2 text-xs text-muted">Reserve capacity without picking a registration. Assign a plate before handover.</p>
-            {days < 1 && <p className="text-rose-700">The return date must be after the pickup date.</p>}
-            {availability.isFetching && <Loading label="Checking availability" />}
+            <AvailabilitySelect
+              label="Vehicle make and model"
+              required={showClassPicker}
+              items={availability.data?.classes ?? []}
+              keyOf={classKey}
+              value={form.requestedMake || form.requestedModel ? `${form.requestedMake}|${form.requestedModel}` : ""}
+              onChange={(key) => {
+                const option = availability.data?.classes.find((c) => classKey(c) === key);
+                set({ requestedMake: option?.make ?? "", requestedModel: option?.model ?? "", dailyRate: "", depositAmount: "" });
+              }}
+              searchTexts={classSearch}
+              labelOf={classLabel}
+              details={(c) =>
+                `${c.availableCount} of ${c.fleetCount} free${canSeeBookingPricing && c.dailyRate != null ? ` · from ${format.money(c.dailyRate)}/day` : ""}`
+              }
+              isAvailable={isAvailable}
+              reasonOf={reasonOf}
+              placeholder="Search by make or model…"
+              noun="makes & models"
+              unavailableMessage={pickerBlocked}
+            />
             <ErrorNote error={availability.error} />
-            <div className="grid gap-2 sm:grid-cols-2">
-              {availability.data?.classes.map((c) => {
-                const selected = form.requestedMake === c.make && form.requestedModel === c.model;
-                return (
-                  <label
-                    key={`${c.make}|${c.model}`}
-                    className={`flex items-start gap-3 border p-3 ${!c.available ? "bg-paper opacity-50" : selected ? "border-brand bg-brand/5" : "border-ink/15"}`}
-                  >
-                    <input
-                      type="radio"
-                      name="vehicleClass"
-                      className="mt-0.5 accent-[var(--brand)]"
-                      required={showClassPicker}
-                      disabled={!c.available}
-                      checked={selected}
-                      onChange={() => set({ requestedMake: c.make, requestedModel: c.model, dailyRate: "", depositAmount: "" })}
-                    />
-                    <span>
-                      <strong className="text-ink">
-                        {c.make} {c.model}
-                      </strong>
-                      <br />
-                      {c.availableCount} of {c.fleetCount} free
-                      {canSeeBookingPricing && c.dailyRate != null ? ` · from ${format.money(c.dailyRate)}` : ""}
-                      <br />
-                      <span className={c.available ? "text-emerald-700" : "text-rose-700"}>{c.reason ?? "Available for these dates"}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+            {chosenClass && !chosenClass.available && (
+              <p className="mt-1 text-xs font-semibold text-rose-700">
+                No {chosenClass.make} {chosenClass.model} is free for these dates{chosenClass.reason ? `: ${chosenClass.reason}` : ""}. Pick another or change the dates.
+              </p>
+            )}
             {(issue("requestedMake") || issue("requestedModel")) && (
               <p className="mt-1 text-xs font-semibold text-rose-700">{issue("requestedMake") ?? issue("requestedModel")}</p>
             )}
