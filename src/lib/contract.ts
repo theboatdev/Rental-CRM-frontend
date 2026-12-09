@@ -43,7 +43,12 @@ interface Toggle {
   enabled: boolean;
 }
 
-export type FieldSection = "vehicles" | "renters" | "rentals" | "payments" | "costs";
+export type FieldSection =
+  | "vehicles"
+  | "renters"
+  | "rentals"
+  | "payments"
+  | "costs";
 
 /** A built-in field's settings. Core fields (rates, dates, amounts…) are always on, required and in lists. */
 export interface BuiltInFieldSettings {
@@ -80,7 +85,10 @@ export type CustomField = CustomFieldBase &
   );
 
 /** A record's custom field values by key: text, YYYY-MM-DD dates and select option keys as strings, files as `FileView`s. */
-export type CustomFieldValues = Record<string, string | number | boolean | FileView>;
+export type CustomFieldValues = Record<
+  string,
+  string | number | boolean | FileView
+>;
 
 /** Built-in filters of the fleet tab, in their default order. */
 export type VehicleFilter = "status" | "transmission" | "fuelType" | "ownership" | "make" | "documentAlerts";
@@ -119,7 +127,12 @@ export interface TenantConfig {
       /** The fleet tab's filters, next to its search bar. Absent on older configs (= every built-in filter). */
       filters?: { builtIn: VehicleFilter[]; customFields: string[] };
     };
-    renters: Toggle;
+    renters: Toggle & {
+      /** When on (default): staff can search client profiles. Absent on older configs (= true). */
+      search?: boolean;
+      /** Which filters are shown on the Renters page. Absent on older configs (= all). */
+      filters?: RenterFilter[];
+    };
     rentals: Toggle & {
       inspectionPoints: string[];
       requirePickupInspection: boolean;
@@ -139,7 +152,10 @@ export interface TenantConfig {
     suppliers: Toggle;
     fuelLogs: Toggle;
     whatsappDigest: Toggle & { cron: string; recipients: string[] };
-    guestPortal: Toggle & { residentTypes: ResidentType[]; requireDocumentUpload: boolean };
+    guestPortal: Toggle & {
+      residentTypes: ResidentType[];
+      requireDocumentUpload: boolean;
+    };
   };
   navigation: Array<{ module: ModuleKey; label: string }>;
   lists: {
@@ -153,10 +169,20 @@ export interface TenantConfig {
     defaultDepositAmount: number;
     minRentalDays: number;
     touristPermitDocumentKeys: string[];
-    codePrefixes: { rental: string; booking: string; receipt: string; advance: string; renter: string; supplier: string };
+    codePrefixes: {
+      rental: string;
+      booking: string;
+      receipt: string;
+      advance: string;
+      renter: string;
+      supplier: string;
+    };
   };
   /** Every field of each kind of record: settings for the built-in ones, and the tenant's custom fields. */
-  fields: Record<FieldSection, { builtIn: Record<string, BuiltInFieldSettings>; custom: CustomField[] }>;
+  fields: Record<
+    FieldSection,
+    { builtIn: Record<string, BuiltInFieldSettings>; custom: CustomField[] }
+  >;
   /** The PDFs the app issues. The backend decides what's in them; the app only needs to know they're on. */
   documents: { returnReceipt: { enabled: boolean } };
   limits: { maxVehicles: number; maxUsers: number; storageGb: number };
@@ -192,7 +218,29 @@ export type VehicleOwnership = "OWNED" | "THIRD_PARTY";
  * MONTHLY (lease accrued over the contract dates, rented or not), FIXED (flat per booking).
  */
 export type SupplierCostBasis = "DAILY" | "MONTHLY" | "FIXED";
-export const SUPPLIER_COST_BASES: SupplierCostBasis[] = ["DAILY", "MONTHLY", "FIXED"];
+export const SUPPLIER_COST_BASES: SupplierCostBasis[] = [
+  "DAILY",
+  "MONTHLY",
+  "FIXED",
+];
+
+export type RenterFilter =
+  | "nationality"
+  | "active"
+  | "inactive"
+  | "currentlyHired"
+  | "repeatClients"
+  | "outstandingBalance"
+  | "depositHeld";
+export const RENTER_FILTERS: RenterFilter[] = [
+  "nationality",
+  "active",
+  "inactive",
+  "currentlyHired",
+  "repeatClients",
+  "outstandingBalance",
+  "depositHeld",
+];
 
 /** What the tenant pays the supplier for a third-party vehicle (not the renter's rate). */
 export interface SupplierCost {
@@ -338,7 +386,12 @@ export interface FileView {
   uploadedAt: string | null;
 }
 
-export type FileKind = "document" | "inspection" | "bill" | "vehiclePhoto" | "vehicleDocument";
+export type FileKind =
+  | "document"
+  | "inspection"
+  | "bill"
+  | "vehiclePhoto"
+  | "vehicleDocument";
 
 /** POST /uploads: the fields of a signed upload, posted to Cloudinary together with the file. */
 export interface UploadSignature {
@@ -382,13 +435,23 @@ export interface Renter extends RenterRef {
   residentType: ResidentType;
   country: string | null;
   address: string | null;
-  emergencyContact: { name: string; phone: string | null; relation: string | null } | null;
+  emergencyContact: {
+    name: string;
+    phone: string | null;
+    relation: string | null;
+  } | null;
   documents: RenterDocument[];
   compliance: Compliance;
   source: "COUNTER" | "ONLINE";
   notes: string;
   customFields: CustomFieldValues;
   rentalsCount: number;
+  activeRentalsCount: number;
+  reservedRentalsCount: number;
+  /** Absent when booking pricing is hidden from this caller. */
+  outstandingBalance?: number;
+  /** Absent when booking pricing is hidden from this caller. */
+  heldDeposit?: number;
   createdAt: string;
 }
 
@@ -515,7 +578,13 @@ export interface CalendarMonth {
   rentals: Rental[];
 }
 
-export type PaymentType = "ADVANCE" | "RENTAL" | "DEPOSIT" | "DAMAGE" | "LATE_FEE" | "REFUND";
+export type PaymentType =
+  | "ADVANCE"
+  | "RENTAL"
+  | "DEPOSIT"
+  | "DAMAGE"
+  | "LATE_FEE"
+  | "REFUND";
 
 export interface Payment {
   id: string;
@@ -571,7 +640,12 @@ export interface FuelLog {
 export type DashboardRange = "7d" | "30d" | "90d" | "all";
 
 export interface DashboardAlert {
-  kind: "overdue" | "compliance" | "maintenance" | "service_due" | "document_expiry";
+  kind:
+    | "overdue"
+    | "compliance"
+    | "maintenance"
+    | "service_due"
+    | "document_expiry";
   title: string;
   detail: string;
   rentalId?: string;
@@ -583,8 +657,20 @@ export interface Dashboard {
   range: DashboardRange;
   from: string | null;
   to: string;
-  fleet: { total: number; available: number; rented: number; maintenance: number; utilization: number };
-  rentals: { active: number; reserved: number; overdue: number; returnsToday: number; pickupsToday: number };
+  fleet: {
+    total: number;
+    available: number;
+    rented: number;
+    maintenance: number;
+    utilization: number;
+  };
+  rentals: {
+    active: number;
+    reserved: number;
+    overdue: number;
+    returnsToday: number;
+    pickupsToday: number;
+  };
   totals: {
     trips: number;
     serviceCosts?: number;
@@ -601,7 +687,9 @@ export interface Dashboard {
     profit?: number;
     profitMargin?: number | null;
   };
-  vehicles: Array<VehicleRef & VehicleStats & { status: VehicleStatus; mileage: number }>;
+  vehicles: Array<
+    VehicleRef & VehicleStats & { status: VehicleStatus; mileage: number }
+  >;
   alerts: DashboardAlert[];
 }
 
@@ -629,7 +717,11 @@ export interface WhatsAppDigest {
   includesFinancials: boolean;
   generatedAt: string;
   /** Whether the workspace's WhatsApp is connected (the platform team sets it up), and the latest runs. */
-  delivery: { connected: boolean; mode: "text" | "template" | null; runs: DigestRun[] } | null;
+  delivery: {
+    connected: boolean;
+    mode: "text" | "template" | null;
+    runs: DigestRun[];
+  } | null;
 }
 
 export interface Member {
@@ -696,7 +788,10 @@ export interface PortalFieldSetting {
 export interface PortalProfile {
   tenant: { name: string; slug: string };
   branding: TenantConfig["branding"];
-  locale: Pick<TenantConfig["locale"], "country" | "currency" | "timezone" | "dateLocale" | "distanceUnit">;
+  locale: Pick<
+    TenantConfig["locale"],
+    "country" | "currency" | "timezone" | "dateLocale" | "distanceUnit"
+  >;
   /** Today in the tenant's timezone, YYYY-MM-DD. */
   today: string;
   minRentalDays: number;
@@ -704,9 +799,16 @@ export interface PortalProfile {
   requireDocumentUpload: boolean;
   /** Whether scans can be uploaded at all (the platform's file storage is set up). */
   uploads: boolean;
-  documentTypes: Array<{ key: string; label: string; requiredFor: ResidentType[] }>;
+  documentTypes: Array<{
+    key: string;
+    label: string;
+    requiredFor: ResidentType[];
+  }>;
   fields: {
-    renter: Record<"email" | "residentType" | "country" | "address" | "emergencyContact", PortalFieldSetting>;
+    renter: Record<
+      "email" | "residentType" | "country" | "address" | "emergencyContact",
+      PortalFieldSetting
+    >;
     rental: { notes: PortalFieldSetting };
   };
 }
