@@ -1,19 +1,17 @@
 "use client";
 
-import { AlertTriangle, Eye, Plus, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Eye, Plus, Search, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState, type ReactNode } from "react";
-import { toast } from "sonner";
-import { CustomFieldList, CustomFieldsEditor, useFields, useHasCustomValues, useListColumns } from "@/components/ops/fields";
-import { FileLink } from "@/components/ops/files";
-import { AddDocumentForm, AttachScan, RenterForm } from "@/components/ops/renter-forms";
-import { RentalStatusBadge } from "@/components/ops/status";
+import { Suspense, useMemo, useState } from "react";
+import { useFields, useListColumns } from "@/components/ops/fields";
+import { RenterDossierDialog, useComplianceText } from "@/components/ops/renter-dossier";
+import { RenterForm } from "@/components/ops/renter-forms";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, Panel, table } from "@/components/ui/page";
-import type { Compliance, Renter, RenterDossier } from "@/lib/contract";
-import { useRenter, useRenters, useTenantMutation } from "@/lib/queries";
+import { RENTER_FILTERS, type Renter, type RenterFilter } from "@/lib/contract";
+import { useRenters } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
 
 export default function RentersPage() {
@@ -26,20 +24,25 @@ export default function RentersPage() {
   );
 }
 
-/** What a renter lacks, in words, using the config's document labels. */
-function useComplianceText() {
-  const { label } = useWorkspace();
-  return (compliance: Compliance) =>
-    [...compliance.missingDocuments.map((key) => label("documentTypes", key)), ...(compliance.needsPermit ? ["a driving permit"] : [])].join(", ");
-}
+const CHIP_FILTERS: Array<{ key: Exclude<RenterFilter, "nationality">; label: string; pricingOnly?: boolean }> = [
+  { key: "active", label: "Active" },
+  { key: "inactive", label: "Inactive" },
+  { key: "currentlyHired", label: "Currently hired" },
+  { key: "repeatClients", label: "Repeat clients" },
+  { key: "outstandingBalance", label: "Outstanding balance", pricingOnly: true },
+  { key: "depositHeld", label: "Deposit held", pricingOnly: true },
+];
 
 /** Renter profiles. `?open=<id>` opens one (linked from dashboard alerts). */
 function Renters() {
-  const { can, label } = useWorkspace();
+  const { can, canSeeBookingPricing, config, label } = useWorkspace();
   const renters = useRenters();
   const params = useSearchParams();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [nationality, setNationality] = useState("");
+  const [activeChips, setActiveChips] = useState<Set<Exclude<RenterFilter, "nationality">>>(() => new Set());
   const missingText = useComplianceText();
   const { builtIn: f } = useFields("renters");
   // The table shows these built-in fields in its own way; the config decides whether each one shows.
@@ -48,10 +51,76 @@ function Renters() {
   const openId = params.get("open");
   const open = (id: string | null) => router.replace(id ? `/renters?open=${id}` : "/renters", { scroll: false });
 
+  const enabledFilters = useMemo(() => new Set(config.modules.renters.filters ?? RENTER_FILTERS), [config.modules.renters.filters]);
+  const visibleChips = CHIP_FILTERS.filter((c) => enabledFilters.has(c.key) && (!c.pricingOnly || canSeeBookingPricing));
+  const showNationality = enabledFilters.has("nationality");
+  const showSearch = config.modules.renters.search ?? true;
+
+  const nationalities = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of renters.data ?? []) {
+      const c = r.country?.trim();
+      if (c) set.add(c);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [renters.data]);
+
+  const toggleChip = (key: Exclude<RenterFilter, "nationality">) => {
+    setActiveChips((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        if (key === "active") next.delete("inactive");
+        if (key === "inactive") next.delete("active");
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const hasFilters = (showSearch && Boolean(search.trim())) || Boolean(nationality) || activeChips.size > 0;
+  const clearFilters = () => {
+    setSearch("");
+    setNationality("");
+    setActiveChips(new Set());
+  };
+
+  const filtered = useMemo(() => {
+    const list = renters.data ?? [];
+    const query = showSearch ? search.trim().toLowerCase() : "";
+    return list.filter((r) => {
+      if (query) {
+        const matchesQuery =
+          r.profileId.toLowerCase().includes(query) ||
+          r.fullName.toLowerCase().includes(query) ||
+          r.phone.toLowerCase().includes(query) ||
+          (r.email?.toLowerCase().includes(query) ?? false) ||
+          (r.country?.toLowerCase().includes(query) ?? false) ||
+          r.documents.some((d) => d.number?.toLowerCase().includes(query));
+        if (!matchesQuery) return false;
+      }
+      if (showNationality && nationality && (r.country?.trim() ?? "") !== nationality) return false;
+      if (activeChips.has("active") && r.activeRentalsCount === 0 && r.reservedRentalsCount === 0) return false;
+      if (activeChips.has("inactive") && (r.activeRentalsCount > 0 || r.reservedRentalsCount > 0)) return false;
+      if (activeChips.has("currentlyHired") && r.activeRentalsCount === 0) return false;
+      if (activeChips.has("repeatClients") && r.rentalsCount <= 1) return false;
+      if (activeChips.has("outstandingBalance") && (r.outstandingBalance ?? 0) <= 0) return false;
+      if (activeChips.has("depositHeld") && (r.heldDeposit ?? 0) <= 0) return false;
+      return true;
+    });
+  }, [renters.data, showSearch, search, showNationality, nationality, activeChips]);
+
+  const eyebrow = renters.data
+    ? hasFilters
+      ? `Renters · ${filtered.length} of ${renters.data.length} profiles`
+      : `Renters · ${renters.data.length} profiles`
+    : "Renters · … profiles";
+
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`Renters · ${renters.data?.length ?? "…"} profiles`}
+        eyebrow={eyebrow}
         title="Renters"
         actions={
           can("renters:create") && (
@@ -61,11 +130,69 @@ function Renters() {
           )
         }
       />
+      {(showSearch || showNationality || visibleChips.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 font-sans text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-2">
+            {showNationality && (
+              <select
+                aria-label="Filter by nationality"
+                value={nationality}
+                onChange={(e) => setNationality(e.target.value)}
+                className="min-h-10 rounded-md border border-ink/15 bg-panel px-3 py-2 text-xs font-semibold text-ink focus:border-ink focus:outline-none"
+              >
+                <option value="">All nationalities</option>
+                {nationalities.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
+            )}
+            {visibleChips.map((chip) => {
+              const on = activeChips.has(chip.key);
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => toggleChip(chip.key)}
+                  aria-pressed={on}
+                  className={`min-h-10 rounded-md border px-3 py-2 transition-colors ${on ? "border-ink bg-ink text-white" : "border-ink/15 bg-panel text-muted hover:text-ink"}`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="flex min-h-10 items-center gap-1 rounded-md border border-ink/15 bg-panel px-3 py-2 text-muted hover:text-ink"
+              >
+                <X size={12} /> Clear
+              </button>
+            )}
+          </div>
+          {showSearch && (
+            <div className="relative min-w-60 flex-1 sm:ml-auto sm:max-w-xs">
+              <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+              <input
+                type="search"
+                aria-label="Search renters"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, phone, ID, email…"
+                className="min-h-10 w-full rounded-md border border-ink/15 bg-panel py-2 pr-3 pl-9 text-xs font-normal text-ink placeholder:text-muted focus:border-ink focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
+      )}
       <Panel>
         {renters.isPending && <Loading />}
         <ErrorNote error={renters.error} className="m-4" />
         {renters.data?.length === 0 && <EmptyState>No renters yet.</EmptyState>}
-        {renters.data && renters.data.length > 0 && (
+        {renters.data && renters.data.length > 0 && filtered.length === 0 && <EmptyState>No renters match the selected filters.</EmptyState>}
+        {filtered.length > 0 && (
           <div className={table.wrap}>
             <table className={table.table}>
               <thead className={table.head}>
@@ -84,7 +211,7 @@ function Renters() {
                 </tr>
               </thead>
               <tbody>
-                {renters.data.map((r) => (
+                {filtered.map((r) => (
                   <tr key={r.id} className={table.row}>
                     <td className={`${table.td} font-semibold text-brand`}>{r.profileId}</td>
                     <td className={table.td}>
@@ -148,146 +275,7 @@ function Renters() {
           />
         </Dialog>
       )}
-      {openId && <RenterDialog renterId={openId} onClose={() => open(null)} />}
-    </div>
-  );
-}
-
-function RenterDialog({ renterId, onClose }: { renterId: string; onClose: () => void }) {
-  const { data, error, isPending } = useRenter(renterId);
-  return (
-    <Dialog open onClose={onClose} title={data?.fullName ?? "Renter"} eyebrow={data ? `Renter profile // ${data.profileId}` : "Renter profile"} width="md">
-      {isPending && <Loading />}
-      <ErrorNote error={error} />
-      {data && <RenterDetails renter={data} />}
-    </Dialog>
-  );
-}
-
-function RenterDetails({ renter }: { renter: RenterDossier }) {
-  const { can, format, label } = useWorkspace();
-  const missingText = useComplianceText();
-  const verify = useTenantMutation((request, documentId: string) => request<Renter>("POST", `/renters/${renter.id}/documents/${documentId}/verify`));
-  const { builtIn: f, custom: customFields } = useFields("renters");
-  const hasCustomValues = useHasCustomValues("renters", renter.customFields);
-  const canEdit = can("renters:update") && (customFields.length > 0 || f("notes").on);
-  const [editing, setEditing] = useState(false);
-
-  return (
-    <div className="space-y-4">
-      <dl className="space-y-1 border border-line bg-paper p-3">
-        <Row label={f("phone").label}>{renter.phone}</Row>
-        {f("email").on && renter.email && <Row label={f("email").label}>{renter.email}</Row>}
-        {f("address").on && renter.address && <Row label={f("address").label}>{renter.address}</Row>}
-        {f("residentType").on && <Row label={f("residentType").label}>{renter.residentType === "tourist" ? "Tourist" : "Resident"}</Row>}
-        {f("country").on && renter.country && <Row label={f("country").label}>{renter.country}</Row>}
-        {f("emergencyContact").on && renter.emergencyContact && (
-          <Row label={f("emergencyContact").label}>
-            {[renter.emergencyContact.name, renter.emergencyContact.phone, renter.emergencyContact.relation].filter(Boolean).join(" · ")}
-          </Row>
-        )}
-        {f("notes").on && renter.notes && <Row label={f("notes").label}>{renter.notes}</Row>}
-        <Row label="Registered">
-          {format.dateTime(renter.createdAt)} · {renter.source === "ONLINE" ? "guest portal" : "counter"}
-        </Row>
-      </dl>
-
-      {(hasCustomValues || canEdit) && (
-        <div className="space-y-2 border border-line p-3">
-          {hasCustomValues && (
-            <dl className="grid gap-2 sm:grid-cols-2">
-              <CustomFieldList section="renters" values={renter.customFields} />
-            </dl>
-          )}
-          {canEdit && (
-            <>
-              <Button size="sm" variant="outline" onClick={() => setEditing((on) => !on)}>
-                {editing ? "Close" : "Edit details"}
-              </Button>
-              {editing && <CustomFieldsEditor section="renters" url={`/renters/${renter.id}`} values={renter.customFields} notes={renter.notes} onDone={() => setEditing(false)} />}
-            </>
-          )}
-        </div>
-      )}
-
-      {!renter.compliance.ok && (
-        <p className="flex items-center gap-2 border border-rose-300 bg-rose-50 p-3 font-semibold text-rose-800">
-          <AlertTriangle size={14} /> Missing {missingText(renter.compliance)}. Check before handing over a vehicle.
-        </p>
-      )}
-
-      <div>
-        <h4 className="mb-2 font-semibold tracking-normal text-ink">{f("documents").label}</h4>
-        {renter.documents.length === 0 && <p className="text-muted italic">No documents recorded.</p>}
-        <ul className="space-y-2">
-          {renter.documents.map((d) => (
-            <li key={d.id} className={`flex items-center justify-between gap-3 border p-3 ${d.verified ? "border-emerald-300 bg-emerald-50/50" : "border-amber-300 bg-amber-50/50"}`}>
-              <div className="flex items-center gap-2">
-                <ShieldCheck size={16} className={d.verified ? "text-emerald-700" : "text-amber-600"} />
-                <div>
-                  <p className="font-semibold text-ink">{label("documentTypes", d.type)}</p>
-                  <p className="text-xs text-muted">
-                    {d.number ?? "No number"}
-                    {d.verified && d.verifiedBy ? ` · checked by ${d.verifiedBy.name}` : ""}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-3">
-                    {d.file ? <FileLink file={d.file} label="View scan" /> : <span className="text-xs text-muted italic">No scan</span>}
-                  </div>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
-                {d.verified ? (
-                  <Badge tone="green">Verified</Badge>
-                ) : can("renters:documents:verify") ? (
-                  <Button size="sm" variant="success" disabled={verify.isPending} onClick={() => verify.mutate(d.id, { onSuccess: () => toast.success("Document verified") })}>
-                    Mark verified
-                  </Button>
-                ) : (
-                  <Badge tone="amber">Not verified</Badge>
-                )}
-                {can("renters:update") && <AttachScan renter={renter} document={d} />}
-              </div>
-            </li>
-          ))}
-        </ul>
-        <ErrorNote error={verify.error} className="mt-2" />
-      </div>
-
-      {can("renters:update") && (
-        <div className="border border-brand/30 bg-brand/5 p-3">
-          <p className="mb-2 text-xs font-semibold tracking-normal text-brand">Add a document</p>
-          <AddDocumentForm renter={renter} />
-        </div>
-      )}
-
-      {renter.rentals && (
-        <div>
-          <h4 className="mb-2 font-semibold tracking-normal text-ink">Rentals ({renter.rentals.length})</h4>
-          {renter.rentals.length === 0 ? (
-            <p className="text-muted italic">No rentals yet.</p>
-          ) : (
-            <ul className="divide-y divide-line border border-line">
-              {renter.rentals.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 p-2">
-                  <span>
-                    <strong>{r.code}</strong> · {r.vehicle?.plateNumber ?? (`${r.requestedMake ?? ""} ${r.requestedModel ?? ""}`.trim() || "Unassigned")} · {format.day(r.startDate)} → {format.day(r.endDate)}
-                  </span>
-                  <RentalStatusBadge rental={r} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <span className="text-muted">{label}: </span>
-      <span className="text-ink">{children}</span>
+      {openId && <RenterDossierDialog renterId={openId} onClose={() => open(null)} />}
     </div>
   );
 }
