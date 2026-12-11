@@ -570,6 +570,22 @@ export interface RentalDetail extends Rental {
   payments: Payment[] | null;
 }
 
+/**
+ * What happened to the booking invoice email (documents.bookingInvoice.autoEmail),
+ * returned by POST /rentals. Null when auto-email is off. "sending" = still
+ * going after a few seconds; the tenant's audit log has the final result.
+ */
+export type InvoiceEmailOutcome =
+  | { status: "sent"; to: string }
+  | { status: "skipped"; reason: "no_smtp" | "no_email"; message: string }
+  | { status: "failed"; to: string | null; message: string }
+  | { status: "sending" };
+
+/** POST /rentals: the new booking, with what happened to its invoice email. */
+export interface BookedRental extends RentalDetail {
+  invoiceEmail: InvoiceEmailOutcome | null;
+}
+
 export interface CalendarMonth {
   month: string;
   today: string;

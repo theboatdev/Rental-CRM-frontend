@@ -12,6 +12,7 @@ import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, ErrorNote, Loading, PageHeader } from "@/components/ui/page";
+import { GRID_PAGE_SIZES, Pagination, usePagination } from "@/components/ui/pagination";
 import type { VehicleWithStats } from "@/lib/contract";
 import { useVehicles } from "@/lib/queries";
 import { vehicleDocumentAlert } from "@/lib/vehicle-documents";
@@ -50,6 +51,8 @@ function Vehicles() {
   const filters = useVehicleFilters(all);
   const filtering = isFiltering(query, selections);
   const shown = filtering ? filterVehicles(all, filters, query, selections) : all;
+  // Whole rows of 3 cards a page; new search text or filters go back to page 1.
+  const paged = usePagination(shown, { resetKey: JSON.stringify([query.trim(), selections]), pageSizes: GRID_PAGE_SIZES, initialPageSize: 24 });
   const clear = () => {
     setQuery("");
     setSelections({});
@@ -93,8 +96,9 @@ function Vehicles() {
         </EmptyState>
       )}
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {shown.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} onOpen={() => open(vehicle.id)} />)}
+        {paged.rows.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} onOpen={() => open(vehicle.id)} />)}
       </div>
+      {shown.length > 0 && <Pagination paged={paged} noun="vehicles" className="rounded-lg border border-line bg-panel" />}
 
       {adding && (
         <Dialog open onClose={() => setAdding(false)} title="Add a vehicle to the fleet" eyebrow="Fleet" width="sm">

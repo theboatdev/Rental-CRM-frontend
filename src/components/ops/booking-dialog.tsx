@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Select, Textarea, numberOrUndefined } from "@/components/ui/field";
 import { ErrorNote, Loading } from "@/components/ui/page";
 import { autoSupplierCost, supplierCostHint } from "@/components/ops/supplier-cost";
-import type { Availability, RentalDetail, ReservationMode, VehicleClassAvailability } from "@/lib/contract";
+import type { Availability, BookedRental, InvoiceEmailOutcome, RentalDetail, ReservationMode, VehicleClassAvailability } from "@/lib/contract";
 import { addDays, rentalDays } from "@/lib/dates";
 import { useAvailability, useRenters, useTenantMutation } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
@@ -77,7 +77,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
   const [photos, setPhotos] = useState<InspectionPhotos>({});
   const { uploading, onBusy } = useUploadsInFlight();
   const availability = useAvailability(form.startDate, form.endDate);
-  const book = useTenantMutation((request, body: unknown) => request<RentalDetail>("POST", "/rentals", body));
+  const book = useTenantMutation((request, body: unknown) => request<BookedRental>("POST", "/rentals", body));
 
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const days = form.startDate && form.endDate ? rentalDays(form.startDate, form.endDate) : 0;
@@ -168,6 +168,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
       {
         onSuccess: (rental) => {
           toast.success(rental.status === "ACTIVE" ? `${rental.code} handed over` : `${rental.code} booked`);
+          notifyInvoiceEmail(rental.invoiceEmail);
           onBooked?.(rental);
           onClose();
         },
@@ -497,4 +498,23 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
       </form>
     </Dialog>
   );
+}
+
+/** Tells staff whether the booking invoice reached the renter (nothing when auto-email is off). */
+function notifyInvoiceEmail(outcome: InvoiceEmailOutcome | null) {
+  if (!outcome) return;
+  switch (outcome.status) {
+    case "sent":
+      toast.success("Invoice emailed", { description: `Sent to ${outcome.to}` });
+      break;
+    case "skipped":
+      toast.warning("Invoice not emailed", { description: outcome.message });
+      break;
+    case "failed":
+      toast.error("Invoice email failed", { description: outcome.message, duration: 10_000 });
+      break;
+    case "sending":
+      toast.info("Sending the invoice email…", { description: "It's taking a while. The audit log will show whether it was sent." });
+      break;
+  }
 }

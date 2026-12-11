@@ -10,6 +10,7 @@ import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, Panel, table } from "@/components/ui/page";
+import { Pagination, usePagination } from "@/components/ui/pagination";
 import { RENTER_FILTERS, type Renter, type RenterFilter } from "@/lib/contract";
 import { useRenters } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
@@ -111,6 +112,11 @@ function Renters() {
     });
   }, [renters.data, showSearch, search, showNationality, nationality, activeChips]);
 
+  // New filters or search text go back to page 1.
+  const paged = usePagination(filtered, {
+    resetKey: JSON.stringify([showSearch ? search.trim() : "", nationality, [...activeChips].sort()]),
+  });
+
   const eyebrow = renters.data
     ? hasFilters
       ? `Renters · ${filtered.length} of ${renters.data.length} profiles`
@@ -211,7 +217,7 @@ function Renters() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={r.id} className={table.row}>
                     <td className={`${table.td} font-semibold text-brand`}>{r.profileId}</td>
                     <td className={table.td}>
@@ -263,6 +269,7 @@ function Renters() {
             </table>
           </div>
         )}
+        {filtered.length > 0 && <Pagination paged={paged} noun="renters" />}
       </Panel>
 
       {adding && (

@@ -10,6 +10,7 @@ import { RentalStatusBadge } from "@/components/ops/status";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorNote, Loading, PageHeader, Panel, table } from "@/components/ui/page";
+import { Pagination, usePagination } from "@/components/ui/pagination";
 import { SearchInput } from "@/components/ui/search-input";
 import type { Rental, RentalStatus } from "@/lib/contract";
 import { useRentals } from "@/lib/queries";
@@ -62,6 +63,8 @@ function Rentals() {
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
   const shown = rentals.data && (searching ? rentals.data.filter((r) => matchesWords(searchTexts(r), query)) : rentals.data);
+  // A new search or status tab goes back to page 1.
+  const paged = usePagination(shown ?? [], { resetKey: `${filter ?? "all"}|${query.trim()}` });
   const { builtIn: field } = useFields("rentals");
   // The table shows these built-in fields in its own way; the config decides whether the rate shows.
   const { listed, columns } = useListColumns<Rental>("rentals", ["renter", "vehicle", "startDate", "endDate", "dailyRate"]);
@@ -132,7 +135,7 @@ function Rentals() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={r.id} className={`${table.row} cursor-pointer`} onClick={() => openRental(r.id)}>
                     <td className={`${table.td} font-semibold text-ink`}>{r.code}</td>
                     <td className={`${table.td} font-semibold text-brand`}>
@@ -192,6 +195,7 @@ function Rentals() {
             </table>
           </div>
         )}
+        {shown && shown.length > 0 && <Pagination paged={paged} noun="rentals" />}
       </Panel>
 
       {booking && <BookingDialog defaults={{}} onClose={() => setBooking(false)} onBooked={(rental) => openRental(rental.id)} />}
