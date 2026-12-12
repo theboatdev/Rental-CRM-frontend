@@ -20,13 +20,19 @@ import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Textarea, numberOrUndefined } from "@/components/ui/field";
 import { Badge, ErrorNote, Loading, table } from "@/components/ui/page";
 import { useApiDownload } from "@/lib/api";
-import type { Inspection, RentalDetail } from "@/lib/contract";
-import { rentalDays } from "@/lib/dates";
+import type { ExtraPeriod, Inspection, RentalDetail } from "@/lib/contract";
+import { addDays, daysBetween, rentalDays } from "@/lib/dates";
 import { useAvailability, useRental, useRenters, useTenantMutation } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
 import { autoSupplierCost, supplierCostHint } from "@/components/ops/supplier-cost";
 
-type Panel = "checkin" | "return" | "payment" | "details" | "assign" | null;
+type Panel = "checkin" | "return" | "extend" | "payment" | "details" | "assign" | null;
+
+/** What a rental's extra periods cost, with late fees (part of its total). 0 when pricing is hidden. */
+const extraChargeOf = (rental: { extraPeriods: ExtraPeriod[] }) =>
+  rental.extraPeriods.reduce((sum, period) => sum + (period.extraCharge ?? 0) + (period.lateFee ?? 0), 0);
+
+const plural = (count: number, word: string) => `${count} ${count === 1 ? word : `${word}s`}`;
 
 function vehicleLabel(rental: { vehicle: { plateNumber: string; make: string; model: string } | null; requestedMake: string | null; requestedModel: string | null }) {
   if (rental.vehicle) return `${rental.vehicle.plateNumber} · ${rental.vehicle.make} ${rental.vehicle.model}`;
@@ -88,11 +94,33 @@ function RentalDetails({ rental, onClose }: { rental: RentalDetail; onClose: () 
           {canSeeBookingPricing && rental.billableDays != null && rental.billableDays !== rental.totalDays
             ? `${rental.totalDays} days on road · charging ${rental.billableDays} days`
             : `${rental.totalDays} days`}
-          )
+          {rental.extraDays > 0 ? ` + ${rental.extraDays} extra` : ""})
         </Item>
         {/* Rate/total/deposit show when the caller may see booking pricing (even if those booking fields are off in config). */}
         {canSeeBookingPricing && rental.dailyRate != null && <Item label={f("dailyRate").label}>{format.money(rental.dailyRate)} / day</Item>}
         {canSeeBookingPricing && rental.totalAmount != null && <Item label="Rental total">{format.money(rental.totalAmount)}</Item>}
+        {rental.extraPeriods.length > 0 && (
+          <Item label="Extra days">
+            <ul className="space-y-0.5">
+              {rental.extraPeriods.map((period) => (
+                <li key={`${period.kind}-${period.from}`}>
+                  {period.kind === "EXTENSION" ? "Extended" : "Returned late"}{" "}
+                  {period.days > 0 ? (
+                    <>
+                      {period.from === period.to ? format.day(period.from) : `${format.day(period.from)} – ${format.day(period.to)}`}: {plural(period.days, "day")}
+                      {canSeeBookingPricing && period.dailyRate != null && period.extraCharge != null
+                        ? ` × ${format.money(period.dailyRate)} = ${format.money(period.extraCharge)}`
+                        : ""}
+                    </>
+                  ) : (
+                    "(extra days waived)"
+                  )}
+                  {canSeeBookingPricing && (period.lateFee ?? 0) > 0 ? ` + late fee ${format.money(period.lateFee!)}` : ""}
+                </li>
+              ))}
+            </ul>
+          </Item>
+        )}
         {canSeeBookingPricing && rental.supplierRentalCost != null && rental.totalAmount != null && (
           <>
             <Item label="Supplier rental cost">
@@ -143,6 +171,11 @@ function RentalDetails({ rental, onClose }: { rental: RentalDetail; onClose: () 
             Record return
           </Button>
         )}
+        {rental.status === "ACTIVE" && rental.vehicle && can("rentals:create") && (
+          <Button variant="outline" onClick={() => toggle("extend")}>
+            Extend rental
+          </Button>
+        )}
         {canPay && (
           <Button variant="outline" onClick={() => toggle("payment")}>
             Record payment
@@ -185,6 +218,7 @@ function RentalDetails({ rental, onClose }: { rental: RentalDetail; onClose: () 
       {panel === "assign" && <AssignVehicleForm rental={rental} onDone={() => setPanel(null)} />}
       {panel === "checkin" && <HandoverForm rental={rental} kind="checkin" onDone={() => setPanel(null)} />}
       {panel === "return" && <HandoverForm rental={rental} kind="return" onDone={() => setPanel(null)} />}
+      {panel === "extend" && <ExtendForm rental={rental} onDone={() => setPanel(null)} />}
       {panel === "details" && (
         <div className="border border-brand/30 bg-brand/5 p-4">
           <EditRentalForm rental={rental} onDone={() => setPanel(null)} />
@@ -268,11 +302,13 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const issue = (path: string) => save.error?.issueFor(path);
 
-  const calendarDays = form.startDate && form.endDate ? rentalDays(form.startDate, form.endDate) : 0;
+  // Once handed over the dates are fixed, and an extension moves endDate without changing the booked days.
+  const calendarDays = !reserved ? rental.totalDays : form.startDate && form.endDate ? rentalDays(form.startDate, form.endDate) : 0;
   const billableOverride = numberOrUndefined(form.billableDays);
   const chargedDays = billableOverride ?? calendarDays;
   const rate = numberOrUndefined(form.dailyRate) ?? rental.dailyRate ?? 0;
-  const previewTotal = Math.max(chargedDays, 0) * rate;
+  const extraCharge = extraChargeOf(rental);
+  const previewTotal = Math.max(chargedDays, 0) * rate + extraCharge;
   const datesChanged = reserved && (form.startDate !== rental.startDate || form.endDate !== rental.endDate);
   const chosenBusy =
     reserved &&
@@ -445,7 +481,8 @@ function EditRentalForm({ rental, onDone }: { rental: RentalDetail; onDone: () =
           {billableOverride != null && billableOverride !== calendarDays && calendarDays > 0
             ? `${calendarDays} days on road · charging ${chargedDays} days`
             : `${chargedDays} ${chargedDays === 1 ? "day" : "days"}`}{" "}
-          × {format.money(rate)} = <strong className="text-ink">{format.money(previewTotal)}</strong>
+          × {format.money(rate)}
+          {extraCharge > 0 ? ` + ${format.money(extraCharge)} extra days` : ""} = <strong className="text-ink">{format.money(previewTotal)}</strong>
           {rental.paidAmount > 0 ? ` · paid ${format.money(rental.paidAmount)}` : ""}
         </p>
       )}
@@ -663,7 +700,19 @@ function ReturnReceiptButton({ rental }: { rental: RentalDetail }) {
  * full payment confirmation) or return (odometer required, drop inspection).
  */
 function HandoverForm({ rental, kind, onDone }: { rental: RentalDetail; kind: "checkin" | "return"; onDone: () => void }) {
-  const { config } = useWorkspace();
+  const { config, today, format, canSeeBookingPricing } = useWorkspace();
+  // Back after the return date: the late days are charged unless staff change them (0 waives them).
+  // modules.rentals.extraDaysPricing decides whether staff pick their rate, or they're at the daily rate with an optional late fee.
+  const daysLate = kind === "return" ? Math.max(0, daysBetween(rental.endDate, today())) : 0;
+  const lateFeeMode = config.modules.rentals.extraDaysPricing === "dailyRatePlusLateFee";
+  const defaultLateFee = config.modules.rentals.defaultLateFee ?? 0;
+  const [lateDays, setLateDays] = useState(String(daysLate));
+  const [lateRate, setLateRate] = useState(rental.dailyRate != null ? String(rental.dailyRate) : "");
+  const [lateFee, setLateFee] = useState(defaultLateFee > 0 ? String(defaultLateFee) : "");
+  const lateDaysValue = Math.max(0, Math.floor(numberOrUndefined(lateDays) ?? daysLate));
+  const lateRateValue = (lateFeeMode ? undefined : numberOrUndefined(lateRate)) ?? rental.dailyRate ?? 0;
+  const lateFeeValue = lateFeeMode ? Math.max(0, numberOrUndefined(lateFee) ?? 0) : 0;
+  const lateCharge = lateDaysValue * lateRateValue + lateFeeValue;
   // The payment block holds a form of its own, so it sits outside this one; the submit button points back at it.
   const formId = useId();
   const [confirmFullPayment, setConfirmFullPayment] = useState(false);
@@ -684,7 +733,23 @@ function HandoverForm({ rental, kind, onDone }: { rental: RentalDetail; kind: "c
         onSubmit={(event) => {
           event.preventDefault();
           submit.mutate(
-            { odometer: numberOrUndefined(odometer), checkedPoints, photos: photosPayload(photos), notes, ...(kind === "checkin" ? { confirmFullPayment } : {}) },
+            {
+              odometer: numberOrUndefined(odometer),
+              checkedPoints,
+              photos: photosPayload(photos),
+              notes,
+              ...(kind === "checkin" ? { confirmFullPayment } : {}),
+              ...(daysLate > 0
+                ? {
+                    lateReturn: {
+                      days: lateDaysValue,
+                      // Staff who can't see prices leave the rate and fee to the backend's defaults.
+                      ...(canSeeBookingPricing && !lateFeeMode && numberOrUndefined(lateRate) ? { dailyRate: numberOrUndefined(lateRate) } : {}),
+                      ...(canSeeBookingPricing && lateFeeMode ? { lateFee: lateFeeValue } : {}),
+                    },
+                  }
+                : {}),
+            },
             {
               onSuccess: (updated) => {
                 toast.success(kind === "checkin" ? `${updated.code} handed over` : `${updated.code} returned`);
@@ -705,6 +770,43 @@ function HandoverForm({ rental, kind, onDone }: { rental: RentalDetail; kind: "c
           </Field>
           <Field label="Notes (damage, fuel level)">{(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
         </div>
+        {daysLate > 0 && (
+          <div className="space-y-3 border border-amber-300 bg-amber-50 p-3">
+            <div>
+              <p className="text-sm font-semibold text-amber-900">
+                Returned {plural(daysLate, "day")} late: due back {format.day(rental.endDate)}
+              </p>
+              <p className="text-xs text-amber-900">
+                {lateFeeMode
+                  ? `The late days are added at the daily rate${canSeeBookingPricing && rental.dailyRate != null ? ` (${format.money(rental.dailyRate)})` : ""}. Lower the days for a grace period (0 waives them), and add a late fee if needed.`
+                  : "The late days are added to the rental. Lower the days for a grace period (0 waives them), or change the rate to charge more for them."}
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Extra days to charge" error={submit.error?.issueFor("lateReturn.days")}>
+                {(id) => <Input id={id} type="number" min="0" step="1" required value={lateDays} onChange={(e) => setLateDays(e.target.value)} />}
+              </Field>
+              {canSeeBookingPricing && !lateFeeMode && (
+                <Field label={`Rate per extra day (${config.locale.currency})`} error={submit.error?.issueFor("lateReturn.dailyRate")}>
+                  {(id) => <Input id={id} type="number" min="1" step="any" required value={lateRate} onChange={(e) => setLateRate(e.target.value)} />}
+                </Field>
+              )}
+              {canSeeBookingPricing && lateFeeMode && (
+                <Field label={`Late fee (${config.locale.currency}, optional)`} hint="One-off, on top of the extra days." error={submit.error?.issueFor("lateReturn.lateFee")}>
+                  {(id) => <Input id={id} type="number" min="0" step="any" placeholder="No late fee" value={lateFee} onChange={(e) => setLateFee(e.target.value)} />}
+                </Field>
+              )}
+            </div>
+            {canSeeBookingPricing && rental.totalAmount != null && (
+              <p className="text-sm text-amber-900">
+                {plural(lateDaysValue, "extra day")} × {format.money(lateRateValue)}
+                {lateFeeValue > 0 ? ` + late fee ${format.money(lateFeeValue)}` : ""} = <strong>{format.money(lateCharge)}</strong> · new total{" "}
+                {format.money(rental.totalAmount + lateCharge)}
+                {rental.balance != null ? ` · outstanding ${format.money(rental.balance + lateCharge)}` : ""}
+              </p>
+            )}
+          </div>
+        )}
       </form>
       {kind === "checkin" && (
         <PaymentAtPickup rental={rental} confirmed={confirmFullPayment} onConfirmedChange={setConfirmFullPayment} error={submit.error?.issueFor("confirmFullPayment")} />
@@ -846,6 +948,76 @@ function InspectionCard({ title, inspection }: { title: string; inspection: Insp
         <p className="mt-1 text-muted italic">Not done yet.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * Extends an active rental to a later return date. The added days are
+ * charged on top of the booking at the rate given (the booking's by default);
+ * the backend refuses dates the vehicle is already booked for.
+ */
+function ExtendForm({ rental, onDone }: { rental: RentalDetail; onDone: () => void }) {
+  const { config, format, canSeeBookingPricing } = useWorkspace();
+  // With daily-rate-plus-late-fee pricing, extensions are always at the booking's rate.
+  const fixedRate = config.modules.rentals.extraDaysPricing === "dailyRatePlusLateFee";
+  const [endDate, setEndDate] = useState(addDays(rental.endDate, 1));
+  const [rate, setRate] = useState(rental.dailyRate != null ? String(rental.dailyRate) : "");
+  const extend = useTenantMutation((request, body: unknown) => request<RentalDetail>("POST", `/rentals/${rental.id}/extend`, body));
+  const days = endDate ? daysBetween(rental.endDate, endDate) : 0;
+  const dailyRate = (fixedRate ? undefined : numberOrUndefined(rate)) ?? rental.dailyRate ?? 0;
+  const charge = Math.max(days, 0) * dailyRate;
+
+  return (
+    <form
+      className="space-y-3 border border-brand/30 bg-brand/5 p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        extend.mutate(
+          { endDate, ...(canSeeBookingPricing && !fixedRate && numberOrUndefined(rate) ? { dailyRate: numberOrUndefined(rate) } : {}) },
+          {
+            onSuccess: (updated) => {
+              toast.success(`${updated.code} extended to ${format.day(updated.endDate)}`);
+              onDone();
+            },
+          },
+        );
+      }}
+    >
+      <div>
+        <h4 className="font-semibold tracking-normal text-ink">Extend the rental</h4>
+        <p className="text-sm text-muted">
+          Due back {format.day(rental.endDate)}. The added days are charged on top of the booking
+          {fixedRate ? ", at the daily rate" : canSeeBookingPricing ? ", at the rate below" : ""}.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="New return date" error={extend.error?.issueFor("endDate")}>
+          {(id) => <Input id={id} type="date" required min={addDays(rental.endDate, 1)} value={endDate} onChange={(e) => setEndDate(e.target.value)} />}
+        </Field>
+        {canSeeBookingPricing && !fixedRate && (
+          <Field label={`Rate per extra day (${config.locale.currency})`} error={extend.error?.issueFor("dailyRate")}>
+            {(id) => <Input id={id} type="number" min="1" step="any" required value={rate} onChange={(e) => setRate(e.target.value)} />}
+          </Field>
+        )}
+      </div>
+      {days > 0 && (
+        <p className="text-sm text-muted">
+          {plural(days, "extra day")}
+          {canSeeBookingPricing && rental.totalAmount != null ? (
+            <>
+              {" "}
+              × {format.money(dailyRate)} = <strong className="text-ink">{format.money(charge)}</strong> · new total {format.money(rental.totalAmount + charge)}
+            </>
+          ) : null}
+        </p>
+      )}
+      <ErrorNote error={extend.error} />
+      <div className="flex justify-end">
+        <Button type="submit" variant="primary" disabled={extend.isPending || days < 1}>
+          {days > 0 ? `Extend to ${format.day(endDate)}` : "Extend"}
+        </Button>
+      </div>
+    </form>
   );
 }
 

@@ -90,6 +90,10 @@ export type CustomFieldValues = Record<
   string | number | boolean | FileView
 >;
 
+/** Built-in filters of the fleet tab, in their default order. */
+export type VehicleFilter = "status" | "transmission" | "fuelType" | "ownership" | "make" | "documentAlerts";
+export const VEHICLE_FILTERS: VehicleFilter[] = ["status", "transmission", "fuelType", "ownership", "make", "documentAlerts"];
+
 export interface TenantConfig {
   schemaVersion: number;
   branding: {
@@ -120,6 +124,8 @@ export interface TenantConfig {
       /** Pre-selected basis on new third-party vehicles. */
       supplierCostDefaultBasis?: SupplierCostBasis;
       rateOnVehicle: boolean;
+      /** The fleet tab's filters, next to its search bar. Absent on older configs (= every built-in filter). */
+      filters?: { builtIn: VehicleFilter[]; customFields: string[] };
     };
     renters: Toggle & {
       /** When on (default): staff can search client profiles. Absent on older configs (= true). */
@@ -135,6 +141,10 @@ export interface TenantConfig {
       reservationMode: "specificVehicle" | "vehicleClass" | "both";
       /** When on, roles without financials:view don't see booking/vehicle rates, totals or deposits. */
       hideBookingPricingWithoutFinancials: boolean;
+      /** How extensions and late returns are charged. Absent on older configs (= customRate). */
+      extraDaysPricing?: "customRate" | "dailyRatePlusLateFee";
+      /** dailyRatePlusLateFee: the late fee pre-filled on a late return; 0 = none. */
+      defaultLateFee?: number;
     };
     calendar: Toggle;
     payments: Toggle;
@@ -483,6 +493,23 @@ export interface AvailabilityResponse {
   reservationMode: ReservationMode;
 }
 
+/** Days added after booking: an extension of an active rental, or a late return. Charged at their own rate. */
+export interface ExtraPeriod {
+  kind: "EXTENSION" | "LATE_RETURN";
+  /** First and last extra day, YYYY-MM-DD, inclusive. */
+  from: string;
+  to: string;
+  days: number;
+  /** Absent when booking pricing is hidden from this caller. */
+  dailyRate?: number;
+  /** days × dailyRate. Absent when booking pricing is hidden. */
+  extraCharge?: number;
+  /** One-off fee on a late return (0 = none). Absent when booking pricing is hidden. */
+  lateFee?: number;
+  at: string | null;
+  by: { id: string; name: string } | null;
+}
+
 export interface Rental {
   id: string;
   code: string;
@@ -500,7 +527,14 @@ export interface Rental {
   startDate: string;
   endDate: string;
   actualReturnDate: string | null;
+  /** The tenant's calendar day of the return, YYYY-MM-DD. */
+  actualReturnDay: string | null;
+  /** The booked days. Extensions and late returns are in extraPeriods. */
   totalDays: number;
+  /** Σ extraPeriods.days. */
+  extraDays: number;
+  /** Their charges are part of totalAmount. */
+  extraPeriods: ExtraPeriod[];
   /** Null = same as totalDays. When set, totalAmount = billableDays × dailyRate. */
   billableDays: number | null;
   /** Absent when booking pricing is hidden from this caller. */
@@ -534,6 +568,22 @@ export interface Rental {
 /** GET /rentals/:id. `payments` is null without payments:read. */
 export interface RentalDetail extends Rental {
   payments: Payment[] | null;
+}
+
+/**
+ * What happened to the booking invoice email (documents.bookingInvoice.autoEmail),
+ * returned by POST /rentals. Null when auto-email is off. "sending" = still
+ * going after a few seconds; the tenant's audit log has the final result.
+ */
+export type InvoiceEmailOutcome =
+  | { status: "sent"; to: string }
+  | { status: "skipped"; reason: "no_smtp" | "no_email"; message: string }
+  | { status: "failed"; to: string | null; message: string }
+  | { status: "sending" };
+
+/** POST /rentals: the new booking, with what happened to its invoice email. */
+export interface BookedRental extends RentalDetail {
+  invoiceEmail: InvoiceEmailOutcome | null;
 }
 
 export interface CalendarMonth {
