@@ -24,6 +24,7 @@ import type {
   RenterDossier,
   Role,
   Supplier,
+  SupplierAccount,
   SupplierDossier,
   VehicleDossier,
   VehicleWithStats,
@@ -70,6 +71,8 @@ export const useRenters = () => useTenantQuery<Renter[]>(["renters"], "/renters"
 export const useRenter = (id: string | null) => useTenantQuery<RenterDossier>(["renters", id], id && `/renters/${id}`);
 export const useSuppliers = (enabled = true) => useTenantQuery<Supplier[]>(["suppliers"], enabled ? "/suppliers" : null);
 export const useSupplier = (id: string | null) => useTenantQuery<SupplierDossier>(["suppliers", id], id && `/suppliers/${id}`);
+export const useSupplierAccount = (id: string | null, enabled = true) =>
+  useTenantQuery<SupplierAccount>(["suppliers", id, "payments"], enabled && id ? `/suppliers/${id}/payments` : null);
 export const useRentals = (status?: RentalStatus | "open") => useTenantQuery<Rental[]>(["rentals", status ?? "all"], `/rentals${query({ status })}`);
 export const useRental = (id: string | null) => useTenantQuery<RentalDetail>(["rentals", "detail", id], id && `/rentals/${id}`);
 export const useCalendar = (month: string) => useTenantQuery<CalendarMonth>(["calendar", month], `/calendar${query({ month })}`);

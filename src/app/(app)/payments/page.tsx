@@ -4,6 +4,7 @@ import { Ban, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useFields, useListColumns } from "@/components/ops/fields";
+import { FinanceExportButton } from "@/components/ops/finance-export";
 import { PaymentForm } from "@/components/ops/payment-form";
 import { PAYMENT_TYPE_LABELS } from "@/components/ops/status";
 import { ModuleGate } from "@/components/shell/module-gate";
@@ -40,11 +41,14 @@ function Payments() {
         eyebrow={`Ledger · ${payments.data?.length ?? "…"} entries · net ${format.money(received)}`}
         title="Payments"
         actions={
-          can("payments:record") && can("rentals:read") && (
-            <Button variant="dark" onClick={() => setRecording(true)}>
-              <Plus size={14} /> Record payment
-            </Button>
-          )
+          <>
+            <FinanceExportButton />
+            {can("payments:record") && can("rentals:read") && (
+              <Button variant="dark" onClick={() => setRecording(true)}>
+                <Plus size={14} /> Record payment
+              </Button>
+            )}
+          </>
         }
       />
       <Panel>

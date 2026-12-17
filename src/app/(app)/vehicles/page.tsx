@@ -131,7 +131,6 @@ function VehicleCard({ vehicle, onOpen }: { vehicle: VehicleWithStats; onOpen: (
   const specs = [listed("transmission") && TRANSMISSION_LABELS[vehicle.transmission], listed("fuelType") && FUEL_LABELS[vehicle.fuelType]].filter(Boolean);
   const figures = [
     listed("mileage") && format.distance(vehicle.mileage),
-    canSeeBookingPricing && listed("depositAmount") && vehicle.depositAmount != null && `deposit ${format.money(vehicle.depositAmount)}`,
     secondary && `${secondary}/day`,
   ].filter(Boolean);
   return (

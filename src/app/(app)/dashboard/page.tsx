@@ -3,6 +3,7 @@
 import { AlertTriangle, ArrowUpRight, CalendarClock, ChevronRight, ShieldAlert, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { FinanceExportButton } from "@/components/ops/finance-export";
 import { VehicleStatusBadge } from "@/components/ops/status";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { EmptyState, ErrorNote, Loading, PageHeader, Panel, Stat } from "@/components/ui/page";
@@ -51,6 +52,7 @@ function DashboardView() {
                 </button>
               ))}
             </div>
+            <FinanceExportButton />
             {can("rentals:create") && (
               <Link href="/rentals?new=1" className="flex min-h-10 items-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90">
                 New booking <ArrowUpRight size={14} />

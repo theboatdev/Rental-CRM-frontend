@@ -1,17 +1,18 @@
 "use client";
 
-import { Car, Eye, History, Phone, Plus, Settings } from "lucide-react";
+import { AlertCircle, Car, Eye, History, Phone, Plus, Receipt, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { RentalStatusBadge, VehicleStatusBadge } from "@/components/ops/status";
 import { SupplierEditForm, SupplierForm } from "@/components/ops/supplier-forms";
+import { OutstandingTab, PaymentHistoryTab } from "@/components/ops/supplier-payments";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, Panel, table } from "@/components/ui/page";
 import type { Supplier, SupplierDossier, SupplierStatus } from "@/lib/contract";
-import { useSupplier, useSuppliers, useTenantMutation } from "@/lib/queries";
+import { useSupplier, useSupplierAccount, useSuppliers, useTenantMutation } from "@/lib/queries";
 import { useWorkspace } from "@/lib/workspace";
 
 export default function SuppliersPage() {
@@ -106,7 +107,7 @@ function Suppliers() {
   );
 }
 
-type DossierTab = "profile" | "vehicles" | "history" | "manage";
+type DossierTab = "profile" | "vehicles" | "history" | "outstanding" | "payments" | "manage";
 
 function SupplierDialog({ supplierId, onClose }: { supplierId: string; onClose: () => void }) {
   const { data, error, isPending } = useSupplier(supplierId);
@@ -123,10 +124,19 @@ function SupplierDossierView({ supplier }: { supplier: SupplierDossier }) {
   const { can, format, canSeeBookingPricing } = useWorkspace();
   const canManage = can("suppliers:update");
   const hireCount = supplier.hireHistory?.length ?? 0;
+  // Supplier balances are supplier costs: shown when booking pricing is (the API answers 403 otherwise).
+  const account = useSupplierAccount(supplier.id, canSeeBookingPricing);
   const tabs: Array<{ key: DossierTab; label: string; icon: ReactNode; show: boolean }> = [
     { key: "profile", label: "Profile", icon: <Phone size={14} />, show: true },
     { key: "vehicles", label: `Vehicles (${supplier.vehicles.length})`, icon: <Car size={14} />, show: true },
     { key: "history", label: `Hire history (${hireCount})`, icon: <History size={14} />, show: supplier.hireHistory !== null },
+    { key: "outstanding", label: "Outstanding payments", icon: <AlertCircle size={14} />, show: canSeeBookingPricing },
+    {
+      key: "payments",
+      label: `Payment history${account.data ? ` (${account.data.payments.length})` : ""}`,
+      icon: <Receipt size={14} />,
+      show: canSeeBookingPricing,
+    },
     { key: "manage", label: "Manage", icon: <Settings size={14} />, show: canManage },
   ];
   const visible = tabs.filter((t) => t.show);
@@ -194,6 +204,14 @@ function SupplierDossierView({ supplier }: { supplier: SupplierDossier }) {
       {tab === "profile" && <ProfileTab supplier={supplier} />}
       {tab === "vehicles" && <VehiclesTab supplier={supplier} />}
       {tab === "history" && supplier.hireHistory && <HistoryTab supplier={supplier} />}
+      {(tab === "outstanding" || tab === "payments") && canSeeBookingPricing && (
+        <>
+          {account.isPending && <Loading />}
+          <ErrorNote error={account.error} />
+          {account.data && tab === "outstanding" && <OutstandingTab supplier={supplier} account={account.data} />}
+          {account.data && tab === "payments" && <PaymentHistoryTab supplier={supplier} account={account.data} />}
+        </>
+      )}
       {tab === "manage" && canManage && <ManageTab supplier={supplier} />}
     </div>
   );

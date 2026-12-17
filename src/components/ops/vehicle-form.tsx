@@ -115,7 +115,6 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
     fuelType: vehicle?.fuelType ?? ("PETROL" as FuelType),
     dailyRate: vehicle?.dailyRate != null ? String(vehicle.dailyRate) : "",
     secondaryDailyRate: vehicle?.secondaryDailyRate != null ? String(vehicle.secondaryDailyRate) : "",
-    depositAmount: vehicle?.depositAmount != null ? String(vehicle.depositAmount) : "",
     mileage: vehicle ? String(vehicle.mileage) : "",
     ownership: (vehicle?.ownership ?? "OWNED") as VehicleOwnership,
     supplierId: vehicle?.supplierId ?? "",
@@ -187,7 +186,6 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
               transmission: form.transmission,
               fuelType: form.fuelType,
               ...(canSeeBookingPricing && f("dailyRate").on ? { dailyRate: numberOrUndefined(form.dailyRate) } : {}),
-              ...(canSeeBookingPricing && form.depositAmount !== "" ? { depositAmount: numberOrUndefined(form.depositAmount) } : {}),
               ...(form.mileage !== "" ? { mileage: numberOrUndefined(form.mileage) } : {}),
               ...(photo !== undefined ? { thumbnail: photo } : {}),
               notes: form.notes,
@@ -285,15 +283,6 @@ export function VehicleForm({ vehicle, onDone }: { vehicle?: Vehicle; onDone: (s
             {(id) => (
               <Input id={id} type="number" required={f("secondaryDailyRate").required} min="1" step="any" value={form.secondaryDailyRate} onChange={(e) => set({ secondaryDailyRate: e.target.value })} />
             )}
-          </Field>
-        )}
-        {canSeeBookingPricing && f("depositAmount").on && (
-          <Field
-            label={`${f("depositAmount").label} (${currency})`}
-            hint={f("depositAmount").help ?? (vehicle ? undefined : `Defaults to ${config.rules.defaultDepositAmount}`)}
-            error={issue("depositAmount")}
-          >
-            {(id) => <Input id={id} type="number" required={f("depositAmount").required} min="0" step="any" value={form.depositAmount} onChange={(e) => set({ depositAmount: e.target.value })} />}
           </Field>
         )}
         {f("mileage").on && (

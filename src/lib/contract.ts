@@ -176,6 +176,8 @@ export interface TenantConfig {
       advance: string;
       renter: string;
       supplier: string;
+      /** Absent on configs published before supplier payments (= SPAY). */
+      supplierPayment?: string;
     };
   };
   /** Every field of each kind of record: settings for the built-in ones, and the tenant's custom fields. */
@@ -345,6 +347,53 @@ export interface SupplierDossier extends Supplier {
   supplierCostsTotal?: number;
   supplierHireCostsTotal?: number;
   supplierLeaseCostsTotal?: number;
+}
+
+/** Something a supplier is owed to date: a completed booking's supplier cost, or a MONTHLY lease accrued to today. */
+export interface SupplierOwedItem {
+  kind: "RENTAL" | "LEASE";
+  label: string;
+  vehicle: VehicleRef | null;
+  rental: { id: string; code: string } | null;
+  startDate: string;
+  /** RENTAL: the booking's end; LEASE: today, or the lease's end date if earlier. */
+  endDate: string;
+  /** LEASE only. */
+  monthlyAmount: number | null;
+  amount: number;
+}
+
+/** A lump-sum payment the tenant made to a supplier. */
+export interface SupplierPayment {
+  id: string;
+  paymentNumber: string;
+  supplierId: string;
+  amount: number;
+  method: string;
+  transactionReference: string | null;
+  /** YYYY-MM-DD. */
+  paidAt: string;
+  notes: string;
+  recordedBy: Actor | null;
+  createdAt: string;
+  voided: boolean;
+  voidedAt: string | null;
+  voidedBy: Actor | null;
+  voidReason: string | null;
+}
+
+/** GET /suppliers/:id/payments. */
+export interface SupplierAccount {
+  summary: {
+    totalOwed: number;
+    totalPaid: number;
+    outstanding: number;
+    /** Paid beyond what is owed so far. */
+    credit: number;
+  };
+  owed: SupplierOwedItem[];
+  /** Newest first, voided ones included. */
+  payments: SupplierPayment[];
 }
 
 export interface VehicleWithStats extends Vehicle {
