@@ -59,7 +59,8 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
     startDate: start,
     endDate: addDays(start, Math.max(3, config.rules.minRentalDays) - 1),
     dailyRate: "",
-    depositAmount: "",
+    // The deposit is set per booking, starting from the workspace default (vehicles no longer carry one).
+    depositAmount: String(config.rules.defaultDepositAmount ?? 0),
     supplierRentalCost: "",
     advance: "",
     method: options("paymentMethods")[0]?.key ?? "",
@@ -89,14 +90,12 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
   );
   const chosen = showVehiclePicker ? chosenVehicle : chosenClass;
   const rateOnVehicle = config.modules.vehicles.rateOnVehicle !== false;
-  // With the rate or deposit field off (or pricing hidden), bookings take the vehicle's (or class sample).
+  // With the rate field off (or pricing hidden), bookings take the vehicle's rate (or the class sample's).
   // When rateOnVehicle is off, staff must enter the rate on the booking.
   const rate = canSeeBookingPricing
     ? ((f("dailyRate").on ? numberOrUndefined(form.dailyRate) : undefined) ?? chosen?.dailyRate ?? 0)
     : 0;
-  const deposit = canSeeBookingPricing
-    ? ((f("depositAmount").on ? numberOrUndefined(form.depositAmount) : undefined) ?? chosen?.depositAmount ?? 0)
-    : 0;
+  const deposit = canSeeBookingPricing ? (numberOrUndefined(form.depositAmount) ?? 0) : 0;
   const isThirdParty = chosenVehicle?.ownership === "THIRD_PARTY";
   const showSupplierCost =
     canSeeBookingPricing && Boolean(config.modules.vehicles.thirdPartyVehicles) && showVehiclePicker && Boolean(isThirdParty);
@@ -132,7 +131,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
   const switchStyle = (next: PickStyle) => {
     setPickStyle(next);
     setHandOver(false);
-    set({ vehicleId: "", requestedMake: "", requestedModel: "", dailyRate: "", depositAmount: "", supplierRentalCost: "" });
+    set({ vehicleId: "", requestedMake: "", requestedModel: "", dailyRate: "", supplierRentalCost: "" });
   };
 
   const submit = () => {
@@ -146,11 +145,10 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
         startDate: form.startDate,
         endDate: form.endDate,
         ...withoutOff(f, {
-          ...(canSeeBookingPricing
-            ? { dailyRate: numberOrUndefined(form.dailyRate), depositAmount: numberOrUndefined(form.depositAmount) }
-            : {}),
+          ...(canSeeBookingPricing ? { dailyRate: numberOrUndefined(form.dailyRate) } : {}),
           notes: form.notes,
         }),
+        ...(canSeeBookingPricing ? { depositAmount: numberOrUndefined(form.depositAmount) ?? 0 } : {}),
         ...(showSupplierCost && supplierCostTyped ? { supplierRentalCost: numberOrUndefined(form.supplierRentalCost) ?? 0 } : {}),
         ...(canAdvance && advance
           ? {
@@ -236,7 +234,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
               items={availability.data?.vehicles ?? []}
               keyOf={vehicleKey}
               value={form.vehicleId}
-              onChange={(vehicleId) => set({ vehicleId, dailyRate: "", depositAmount: "", supplierRentalCost: "" })}
+              onChange={(vehicleId) => set({ vehicleId, dailyRate: "", supplierRentalCost: "" })}
               searchTexts={vehicleSearch}
               labelOf={vehicleLabel}
               details={(a) =>
@@ -277,7 +275,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
               value={form.requestedMake || form.requestedModel ? `${form.requestedMake}|${form.requestedModel}` : ""}
               onChange={(key) => {
                 const option = availability.data?.classes.find((c) => classKey(c) === key);
-                set({ requestedMake: option?.make ?? "", requestedModel: option?.model ?? "", dailyRate: "", depositAmount: "" });
+                set({ requestedMake: option?.make ?? "", requestedModel: option?.model ?? "", dailyRate: "" });
               }}
               searchTexts={classSearch}
               labelOf={classLabel}
@@ -302,7 +300,7 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
           </fieldset>
         )}
 
-        {canSeeBookingPricing && (f("dailyRate").on || f("depositAmount").on || showSupplierCost) && (
+        {canSeeBookingPricing && (
           <div className="grid gap-3 sm:grid-cols-2">
             {f("dailyRate").on && (
               <Field
@@ -324,22 +322,23 @@ export function BookingDialog({ defaults, onClose, onBooked }: { defaults: Booki
                 )}
               </Field>
             )}
-            {f("depositAmount").on && (
-              <Field label={`${f("depositAmount").label} (${config.locale.currency})`} hint={f("depositAmount").help ?? "Defaults to the vehicle's deposit"} error={issue("depositAmount")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="number"
-                    required={f("depositAmount").required}
-                    min="0"
-                    step="any"
-                    placeholder={chosen ? String(chosen.depositAmount) : ""}
-                    value={form.depositAmount}
-                    onChange={(e) => set({ depositAmount: e.target.value })}
-                  />
-                )}
-              </Field>
-            )}
+            <Field
+              label={`${f("depositAmount").label || "Security deposit"} (${config.locale.currency})`}
+              hint={f("depositAmount").help ?? `Refundable. Workspace default: ${format.money(config.rules.defaultDepositAmount ?? 0)}`}
+              error={issue("depositAmount")}
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  type="number"
+                  required
+                  min="0"
+                  step="any"
+                  value={form.depositAmount}
+                  onChange={(e) => set({ depositAmount: e.target.value })}
+                />
+              )}
+            </Field>
             {showSupplierCost && (
               <Field
                 label={`Supplier rental cost (${config.locale.currency})`}

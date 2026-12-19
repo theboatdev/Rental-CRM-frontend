@@ -76,7 +76,6 @@ function Dossier({ vehicle, onClose }: { vehicle: VehicleDossier; onClose: () =>
         {canSeeBookingPricing && vehicle.dailyRate != null && (
           <span className="text-muted">
             {format.money(vehicle.dailyRate)}/day
-            {f("depositAmount").on && vehicle.depositAmount != null && ` · ${f("depositAmount").label.toLowerCase()} ${format.money(vehicle.depositAmount)}`}
           </span>
         )}
       </div>
